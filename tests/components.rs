@@ -5,9 +5,10 @@ fn bindings() -> Bindings {
     Bindings::new([
         ("name".into(), Value::Text(String::new())),
         ("consent".into(), Value::Bool(false)),
-        ("region".into(), Value::Text("Europe".into())),
+        ("region".into(), Value::Text("欧洲".into())),
         ("sync".into(), Value::Bool(true)),
-        ("locked".into(), Value::Text("Read only".into())),
+        ("volume".into(), Value::Number(50)),
+        ("locked".into(), Value::Text("只读内容".into())),
         ("result".into(), Value::Text(String::new())),
     ])
 }
@@ -35,6 +36,7 @@ fn catalogue_contains_every_public_component_kind() {
             Kind::Checkbox { .. } => "checkbox",
             Kind::Select { .. } => "select",
             Kind::Toggle { .. } => "toggle",
+            Kind::Slider { .. } => "slider",
             Kind::BoundText { .. } => "bound_text",
             Kind::FieldError { .. } => "field_error",
         };
@@ -57,6 +59,7 @@ fn catalogue_contains_every_public_component_kind() {
             "checkbox",
             "select",
             "toggle",
+            "slider",
             "bound_text",
             "field_error",
         ])

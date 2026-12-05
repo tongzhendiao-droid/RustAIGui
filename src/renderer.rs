@@ -3,7 +3,8 @@ use crate::{
     Variant, Width,
 };
 use iced::widget::{
-    Column, Row, button, checkbox, container, pick_list, rule, text, text_input, toggler,
+    Column, Row, button, checkbox, container, pick_list, progress_bar, rule, slider, text,
+    text_input, toggler,
 };
 use iced::{Border, Color, Element, Length};
 use std::collections::BTreeMap;
@@ -505,8 +506,53 @@ fn render_node<'a, Message: Clone + 'a>(
                     .into()
             }
         }
+        Kind::Slider {
+            binding,
+            min,
+            max,
+            step,
+            disabled,
+        } => {
+            if let (Some(Value::Number(value)), Some(callback)) =
+                (state.and_then(|state| state.get(binding)), on_event)
+            {
+                // Use zero-based indices so iced's keyboard stepping (anchored at zero)
+                // agrees with the protocol's min-anchored integer steps, even for negatives.
+                let count = ((i64::from(*max) - i64::from(*min)) / i64::from(*step)) as u32;
+                let index = ((i64::from(*value) - i64::from(*min)) / i64::from(*step)) as u32;
+                let theme = palette.theme();
+                if *disabled {
+                    progress_bar(0.0..=count as f32, index as f32)
+                        .girth(6)
+                        .length(width)
+                        .style(move |_| progress_bar::secondary(&theme))
+                        .into()
+                } else {
+                    slider(0..=count, index, move |index: u32| {
+                        let value = i64::from(*min) + i64::from(index) * i64::from(*step);
+                        callback(UiEvent::Change {
+                            node_id: node.id.clone(),
+                            value: Value::Number(value as i32),
+                        })
+                    })
+                    .step(1_u32)
+                    .width(width)
+                    .style(move |_, status| slider::default(&theme, status))
+                    .into()
+                }
+            } else {
+                text(format!("{}: slider requires render_bound", node.id))
+                    .color(palette.danger)
+                    .into()
+            }
+        }
         Kind::BoundText { binding } => match state.and_then(|state| state.get(binding)) {
-            Some(Value::Text(value)) => {
+            Some(value @ (Value::Text(_) | Value::Number(_))) => {
+                let value = match value {
+                    Value::Text(value) => value.clone(),
+                    Value::Number(value) => value.to_string(),
+                    _ => unreachable!(),
+                };
                 let (size, color) = match node.style.role {
                     Role::Body => (palette.body_size, palette.body),
                     Role::Heading => (palette.heading_size, palette.body),

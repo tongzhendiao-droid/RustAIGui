@@ -44,7 +44,8 @@
 | checkbox | binding、label: 字符串 | 布尔复选框；可选 disabled 默认 false、required 非空错误消息字符串 |
 | select | binding: 字符串、options: 字符串数组 | Text 绑定下拉框；可选 placeholder 默认空、disabled 默认 false、required 错误消息 |
 | toggle | binding、label: 字符串 | Bool 绑定开关；可选 disabled 默认 false、required 错误消息 |
-| bound_text | binding: 字符串 | 动态文本，绑定值必须是 Text；支持 role |
+| slider | binding: 字符串，min/max/step: i32 整数 | Number 整数滑块；可选 disabled 默认 false |
+| bound_text | binding: 字符串 | 动态文本，支持 Text 或 Number 十进制显示；支持 role |
 | field_error | binding: 字符串 | 显示该绑定当前首条 required 错误，合法时为空 |
 
 每个节点可选 `style`：
@@ -85,9 +86,9 @@
 
 ## 样式目录与调整
 
-运行 `cargo run --example components`，在同一个面板查看全部现有 Kind：column、row、text、button、panel、badge、divider、input、checkbox、select、toggle、bound_text、field_error。顶部工具栏固定显示，可切换深浅主题、强调色与圆角；底部固定显示事件状态。
+运行 `cargo run --example components`，在同一个面板查看全部现有 Kind：column、row、text、button、panel、badge、divider、input、checkbox、select、toggle、slider、bound_text、field_error。顶部工具栏固定显示，可切换深浅主题、强调色与圆角；底部固定显示事件状态。
 
-目录通过 render_bound 渲染，输入与勾选等事件由 Bindings::apply 处理，动态文本即时读取相同状态；Validate form 调用 field_errors，仅在内存展示提交结果。禁用输入、下拉、复选框、开关均有对照，不执行真实删除、保存或联网。编辑 `ui/components.json` 后点击 Reload JSON：结构、动作、绑定类型及选项约束全部检查通过才替换，失败保留旧文档与状态。新增绑定键需同时更新宿主初始化，不能只在 JSON 中引用不存在的键。
+目录通过 render_bound 渲染，输入与勾选等事件由 Bindings::apply 处理，动态文本即时读取相同状态；校验表单 调用 field_errors，仅在内存展示提交结果。禁用输入、下拉、复选框、开关均有对照，不执行真实删除、保存或联网。编辑 `ui/components.json` 后点击 重载界面：结构、动作、绑定类型及选项约束全部检查通过才替换，失败保留旧文档与状态。新增绑定键需同时更新宿主初始化，不能只在 JSON 中引用不存在的键。
 
 `panel` 默认有 16 逻辑像素内部留白，可用 style.inset 调整，style.padding 为其外层容器额外留白。row 不自动换行；窄窗口需要宿主调整布局，不要假设 width=fill 自动实现响应式。
 
@@ -97,7 +98,7 @@
 
 accent 使用 iced 原生三段线性渐变，颜色由 surface/accent 混合生成，跟随主题及强调色，不接受任意 CSS 或图片背景。raised 使用轻微提亮的面色与投影；阴影预设软阴影偏移 3、模糊 12，强阴影偏移 8、模糊 24（逻辑像素）。shadow=none 可以显式关闭。阴影不占布局空间，滚动裁剪边界附近应留足 padding；不是背景模糊或玻璃效果。
 
-目录展示三个层级、渐变主面板与独立操作区。Corners 只影响未显式指定 radius 的面板。风格计算有测试，但不能替代屏幕上的对比度、裁剪和交互验收。
+目录展示三个层级、渐变主面板与独立操作区。圆角按钮只影响未显式指定 radius 的面板。风格计算有测试，但不能替代屏幕上的对比度、裁剪和交互验收。
 
 ## 布局尺寸与选择控件
 
@@ -111,10 +112,10 @@ select.options 必须非空，每项去除空白后非空，且按原始字符�
 
 完整独立应用：`cargo run --example form`，文档在 `ui/form.json`。这些组件不是示例专用：公开 API 为 `Bindings`、`Value`、`UiEvent` 和 `render_bound`。
 
-- 宿主用 `Bindings::new` 声明键值；Value 只有 Text(String) 和 Bool(bool)，不自动转换。初始化重复键采用最后一项，调用方应使用唯一键。
-- input / bound_text / select 必须引用 Text，checkbox / toggle 必须引用 Bool，field_error 必须引用存在的键。`Document::validate_bindings` 校验全部引用（含禁用字段），错误带节点 ID。共享同一键的组件必须有一致类型。
+- 宿主用 `Bindings::new` 声明键值；Value 包含 Text(String)、Bool(bool) 和 Number(i32)，不自动转换。初始化重复键采用最后一项，调用方应使用唯一键。
+- input / select 必须引用 Text，checkbox / toggle 必须引用 Bool，slider 必须引用 Number；bound_text 接受 Text 或 Number（不接受 Bool），field_error 必须引用存在的键。`Document::validate_bindings` 校验全部引用（含禁用字段），错误带节点 ID。共享同一键的组件必须有一致类型。
 - `render_bound(&document, &state, palette, Message::Ui)` 返回 Result<Element, String>，每次渲染校验引用，错误交由宿主显式显示。不静默补默认值。
-- 控件产生 `UiEvent::Change { node_id, value }`，宿主调用 `state.apply(&document, &event)`。它先校验文档，再拒绝未知节点、非输入节点、禁用节点和错误类型；更新先在候选状态验证整个文档，包括共享键的所有 select 选项约束，失败不改变状态。Action 仍由宿主注册/校验/分发，apply 不执行动作。
+- 控件产生 `UiEvent::Change { node_id, value }`，宿主调用 `state.apply(&document, &event)`。它先校验文档，再拒绝未知节点、非输入节点、禁用节点和错误类型；更新先在候选状态验证整个文档，包括共享键的所有 select 选项约束及 slider 范围/步长约束，失败不改变状态。Action 仍由宿主注册/校验/分发，apply 不执行动作。
 - 宿主更新派生文案使用 `state.set(key, Value::Text(...))`。set 只允许已有键及原类型，不持有文档，所以宿主直接 set 后须验证文档选项约束；render_bound 也会拒绝无效值。state 与 document 独立，重新加载前须同时验证动作和绑定，再替换文档。
 - `required` 是错误消息而非布尔值：Text 去除首尾空白后为空、Bool 为 false 时失败。禁用字段不参加 required 校验，但仍校验绑定类型。`field_errors` 返回按绑定键索引的错误，同键多条规则取文档顺序首条。输入非法业务值仍允许写入，错误由规则展示。
 - required 错误立即显示，无 touched/dirty 延迟策略。提交按钮不会自动禁用，宿主提交前必须检查 `document.field_errors(&state)?` 是否为空。
@@ -123,9 +124,21 @@ select.options 必须非空，每项去除空白后非空，且按原始字符�
 
 例：`{"id":"name","type":"input","binding":"project.name","required":"请输入名称"}`。binding 是字面键名，不解释点分路径、不执行模板表达式。密码控件尚未提供，不用普通输入绑定存放密钥。
 
+## 整数滑块
+
+示例：`{"id":"volume","type":"slider","binding":"volume","min":0,"max":100,"step":5,"style":{"width":"fill"}}`，宿主初始化 `Value::Number(50)`。min/max/step 必填且为 i32 整数，要求 min < max、step > 0、(max-min) 能被 step 整除；当前值必须在闭区间且相对 min 对齐。差值和步长计算使用 i64 避免 i32 极值溢出。范围可以跨零或全为负数。
+
+渲染内部把整数映射到从零开始的步索引，避免原生控件的键盘步进与非零起点错位。绑定与事件均保持 i32，不接受小数或字符串转换。滑块无 required 属性，因为初始化必须提供合法数值；非法事件拒绝且保留旧状态。共享键的所有滑块（含禁用项）都参与约束校验。
+
+禁用滑块显示为不可交互的数值进度轨道，旁边可用 bound_text 显示精确整数；不伪造拖动消息。该轨道像素比例使用 f32，仅用于绘制，不改变精确绑定。旧 render 不能渲染绑定滑块，须使用 render_bound。
+
+## 中文目录
+
+统一面板的标题、按钮、提示、必填错误和选项已中文化；ID、动作与绑定名不翻译。当前示例指定系统字体族 `Noto Sans CJK SC`（本机已查询到），不捆绑字体、不修改系统配置；其他系统需提供该字体或自行更换 default_font。高级诊断保留在终端，面板显示中文失败说明。中文实际显示与 FCITX 5 输入法尚未实机验收。
+
 ## 当前边界
 
-- 已支持单行输入、复选框、下拉框、开关和 Text/Bool 绑定；尚不支持多行编辑、滑块、条件节点、循环、异步校验、复杂验证规则、图片、动画、网格或自动响应式布局。
+- 已支持单行输入、复选框、下拉框、开关、整数滑块和 Text/Bool/Number 绑定；尚不支持多行编辑、浮点数值、条件节点、循环、异步校验、复杂验证规则、图片、动画、网格或自动响应式布局。
 - 文档结构可序列化；公共 Rust 字段可直接构造，但这样不会自动执行 parse 的校验。
 - 未对不可信超大文档设置资源配额；不要直接把远端输入视为安全内容。
 - 首版样式变量不是完整设计系统；视觉与性能不能仅凭构建成功判断。

@@ -166,6 +166,14 @@ pub enum Kind {
         #[serde(default)]
         required: Option<String>,
     },
+    Slider {
+        binding: String,
+        min: i32,
+        max: i32,
+        step: i32,
+        #[serde(default)]
+        disabled: bool,
+    },
     BoundText {
         binding: String,
     },
@@ -178,6 +186,14 @@ pub enum Kind {
         #[serde(default)]
         disabled: bool,
     },
+}
+
+pub(crate) fn validate_slider_range(min: i32, max: i32, step: i32) -> Result<(), String> {
+    let span = i64::from(max) - i64::from(min);
+    if span <= 0 || step <= 0 || span % i64::from(step) != 0 {
+        return Err("slider requires min < max, positive step and aligned endpoints".into());
+    }
+    Ok(())
 }
 
 impl Document {
@@ -237,6 +253,9 @@ impl Node {
             Kind::Button { .. } => &["id", "type", "style", "label", "action", "disabled"],
             Kind::Badge { .. } => &["id", "type", "style", "label"],
             Kind::Divider => &["id", "type", "style"],
+            Kind::Slider { .. } => &[
+                "id", "type", "style", "binding", "min", "max", "step", "disabled",
+            ],
             Kind::Input { .. } => &[
                 "id",
                 "type",
@@ -274,6 +293,7 @@ impl Node {
             | Kind::Checkbox { binding, .. }
             | Kind::Select { binding, .. }
             | Kind::Toggle { binding, .. }
+            | Kind::Slider { binding, .. }
             | Kind::BoundText { binding }
             | Kind::FieldError { binding }
                 if binding.trim().is_empty() =>
@@ -307,6 +327,10 @@ impl Node {
                 return Err(format!("invalid action {action:?} on node {:?}", self.id));
             }
             _ => {}
+        }
+        if let Kind::Slider { min, max, step, .. } = &self.kind {
+            validate_slider_range(*min, *max, *step)
+                .map_err(|error| format!("{error} on node {:?}", self.id))?;
         }
         if let Kind::Select { options, .. } = &self.kind {
             let mut unique = HashSet::new();
@@ -355,6 +379,7 @@ impl Node {
             Kind::Checkbox { .. } => "checkbox",
             Kind::Select { .. } => "select",
             Kind::Toggle { .. } => "toggle",
+            Kind::Slider { .. } => "slider",
             Kind::BoundText { .. } => "bound_text",
             Kind::FieldError { .. } => "field_error",
         };

@@ -1,76 +1,80 @@
 {
   "version": 1,
-  "title": "Luma component collection",
+  "title": "Luma 组件展示",
   "root": {"id":"collection","type":"column","style":{"spacing":24,"width":"fill"},"children":[
     {"id":"intro","type":"panel","style":{"inset":36,"padding":12,"spacing":18,"width":"fill","surface":"accent","shadow":"soft"},"children":[
-      {"id":"edition","type":"badge","label":"LUMA / SURFACE STUDIES"},
-      {"id":"title","type":"text","value":"Less noise.\nMore possibility.","style":{"role":"heading"}},
-      {"id":"subtitle","type":"text","value":"Native surfaces, deliberate spacing, one shared visual language.","style":{"role":"caption"}}
+      {"id":"edition","type":"badge","label":"LUMA / 原生设计系统"},
+      {"id":"title","type":"text","value":"少一点喧嚣。\n多一些可能。","style":{"role":"heading"}},
+      {"id":"subtitle","type":"text","value":"原生质感，恰当留白，一致的视觉语言。","style":{"role":"caption"}}
     ]},
     {"id":"surfaces","type":"row","style":{"width":"fill","spacing":12},"children":[
       {"id":"surface.flat","type":"panel","style":{"width":"fill","inset":24,"surface":"flat"},"children":[
-        {"id":"surface.flat.label","type":"text","value":"01 / FLAT","style":{"role":"caption"}},
-        {"id":"surface.flat.title","type":"text","value":"Quiet foundation"},
-        {"id":"surface.flat.body","type":"text","value":"A restrained surface for everyday content.","style":{"role":"caption"}}
+        {"id":"surface.flat.label","type":"text","value":"01 / 平面","style":{"role":"caption"}},
+        {"id":"surface.flat.title","type":"text","value":"克制的基础"},
+        {"id":"surface.flat.body","type":"text","value":"以简洁的层次承载日常内容。","style":{"role":"caption"}}
       ]},
       {"id":"surface.raised","type":"panel","style":{"width":"fill","inset":24,"surface":"raised","shadow":"strong"},"children":[
-        {"id":"surface.raised.label","type":"text","value":"02 / RAISED","style":{"role":"caption"}},
-        {"id":"surface.raised.title","type":"text","value":"A little depth"},
-        {"id":"surface.raised.body","type":"text","value":"Lift important content, not every element.","style":{"role":"caption"}}
+        {"id":"surface.raised.label","type":"text","value":"02 / 浮起","style":{"role":"caption"}},
+        {"id":"surface.raised.title","type":"text","value":"恰好的深度"},
+        {"id":"surface.raised.body","type":"text","value":"突出重要内容，而非所有元素。","style":{"role":"caption"}}
       ]},
       {"id":"surface.accent","type":"panel","style":{"width":"fill","inset":24,"surface":"accent","shadow":"none"},"children":[
-        {"id":"surface.accent.label","type":"text","value":"03 / ACCENT","style":{"role":"caption"}},
-        {"id":"surface.accent.title","type":"text","value":"Intentional emphasis"},
-        {"id":"surface.accent.body","type":"text","value":"A native gradient that follows your theme.","style":{"role":"caption"}}
+        {"id":"surface.accent.label","type":"text","value":"03 / 强调","style":{"role":"caption"}},
+        {"id":"surface.accent.title","type":"text","value":"有意的强调"},
+        {"id":"surface.accent.body","type":"text","value":"随主题变化的原生渐变。","style":{"role":"caption"}}
       ]}
     ]},
     {"id":"buttons","type":"panel","style":{"padding":12,"inset":24,"spacing":18,"width":"fill","surface":"raised"},"children":[
-      {"id":"buttons.title","type":"text","value":"01 / Actions","style":{"role":"accent"}},
+      {"id":"buttons.title","type":"text","value":"01 / 操作按钮","style":{"role":"accent"}},
       {"id":"buttons.row","type":"row","style":{"spacing":12},"children":[
-        {"id":"primary","type":"button","label":"Create project","action":"create"},
-        {"id":"secondary","type":"button","label":"View details","action":"details","style":{"variant":"secondary"}},
-        {"id":"ghost","type":"button","label":"Learn more","action":"learn","style":{"variant":"ghost"}},
-        {"id":"danger","type":"button","label":"Delete draft","action":"delete","style":{"variant":"danger"}},
-        {"id":"disabled","type":"button","label":"Unavailable","action":"disabled","disabled":true}
+        {"id":"primary","type":"button","label":"创建项目","action":"create"},
+        {"id":"secondary","type":"button","label":"查看详情","action":"details","style":{"variant":"secondary"}},
+        {"id":"ghost","type":"button","label":"了解更多","action":"learn","style":{"variant":"ghost"}},
+        {"id":"danger","type":"button","label":"删除草稿","action":"delete","style":{"variant":"danger"}},
+        {"id":"disabled","type":"button","label":"暂不可用","action":"disabled","disabled":true}
       ]},
       {"id":"buttons.divider","type":"divider"},
-      {"id":"buttons.hint","type":"text","value":"Hover, press and tab through the controls. Disabled actions stay inactive.","style":{"role":"caption"}}
+      {"id":"buttons.hint","type":"text","value":"试试悬停、按下与键盘导航。禁用按钮不会执行操作。","style":{"role":"caption"}}
     ]},
     {"id":"labels","type":"panel","style":{"padding":12,"inset":24,"spacing":18,"width":"fill","surface":"raised"},"children":[
-      {"id":"labels.title","type":"text","value":"02 / Status & surfaces","style":{"role":"accent"}},
+      {"id":"labels.title","type":"text","value":"02 / 状态与层次","style":{"role":"accent"}},
       {"id":"labels.row","type":"row","children":[
-        {"id":"ready","type":"badge","label":"Ready"},
-        {"id":"draft","type":"badge","label":"Draft","style":{"variant":"secondary"}},
-        {"id":"minimal","type":"badge","label":"Minimal","style":{"variant":"ghost"}},
-        {"id":"attention","type":"badge","label":"Needs attention","style":{"variant":"danger"}}
+        {"id":"ready","type":"badge","label":"就绪"},
+        {"id":"draft","type":"badge","label":"草稿","style":{"variant":"secondary"}},
+        {"id":"minimal","type":"badge","label":"简洁","style":{"variant":"ghost"}},
+        {"id":"attention","type":"badge","label":"需要关注","style":{"variant":"danger"}}
       ]},
-      {"id":"labels.body","type":"text","value":"Panels, labels and separators share palette tokens.\nAdjust the theme, accent and corner radius above."}
+      {"id":"labels.body","type":"text","value":"卡片、标签与分割线共用主题变量。\n通过顶部工具栏调整主题、强调色和圆角。"}
     ]},
     {"id":"form","type":"panel","style":{"padding":12,"inset":28,"spacing":18,"width":"fill","surface":"raised"},"children":[
-      {"id":"form.title","type":"text","value":"03 / Live form","style":{"role":"accent"}},
-      {"id":"form.description","type":"text","value":"Every control below uses the public binding API. Theme changes and reloads preserve your values.","style":{"role":"caption"}},
+      {"id":"form.title","type":"text","value":"03 / 交互表单","style":{"role":"accent"}},
+      {"id":"form.description","type":"text","value":"以下控件使用公共绑定接口。切换主题和重载均保留输入。","style":{"role":"caption"}},
       {"id":"name.row","type":"row","style":{"width":"fill","align":"center"},"children":[
-        {"id":"name.label","type":"text","value":"Project name","style":{"width":{"fixed":160}}},
-        {"id":"name.input","type":"input","binding":"name","placeholder":"Try a project name","required":"Enter a project name.","style":{"width":"fill"}}
+        {"id":"name.label","type":"text","value":"项目名称","style":{"width":{"fixed":160}}},
+        {"id":"name.input","type":"input","binding":"name","placeholder":"请输入项目名称","required":"请填写项目名称。","style":{"width":"fill"}}
       ]},
       {"id":"name.error","type":"field_error","binding":"name"},
-      {"id":"name.preview.label","type":"text","value":"LIVE TEXT PREVIEW","style":{"role":"caption"}},
+      {"id":"name.preview.label","type":"text","value":"实时文本预览","style":{"role":"caption"}},
       {"id":"name.preview","type":"bound_text","binding":"name","style":{"role":"accent"}},
       {"id":"region.row","type":"row","style":{"width":"fill","height":{"fixed":64},"align":"center"},"children":[
-        {"id":"region.label","type":"text","value":"Region","style":{"width":{"fixed":160}}},
-        {"id":"region.select","type":"select","binding":"region","options":["Europe","Asia Pacific","Americas"],"placeholder":"Choose region","style":{"width":{"fixed":280}}}
+        {"id":"region.label","type":"text","value":"地区","style":{"width":{"fixed":160}}},
+        {"id":"region.select","type":"select","binding":"region","options":["欧洲","亚太","美洲"],"placeholder":"选择地区","style":{"width":{"fixed":280}}}
       ]},
-      {"id":"sync.toggle","type":"toggle","binding":"sync","label":"Enable background sync","style":{"width":"fill"}},
-      {"id":"consent.checkbox","type":"checkbox","binding":"consent","label":"I confirm these settings","required":"Confirm before submitting."},
+      {"id":"sync.toggle","type":"toggle","binding":"sync","label":"开启后台同步","style":{"width":"fill"}},
+      {"id":"consent.checkbox","type":"checkbox","binding":"consent","label":"我确认以上设置","required":"提交前请确认设置。"},
       {"id":"consent.error","type":"field_error","binding":"consent"},
+      {"id":"volume.label","type":"text","value":"预览音量（0–100，步长 5）"},
+      {"id":"volume.slider","type":"slider","binding":"volume","min":0,"max":100,"step":5,"style":{"width":"fill"}},
+      {"id":"volume.preview","type":"bound_text","binding":"volume","style":{"role":"accent"}},
       {"id":"form.divider","type":"divider"},
-      {"id":"disabled.title","type":"text","value":"DISABLED STATES","style":{"role":"caption"}},
+      {"id":"disabled.title","type":"text","value":"禁用状态对照","style":{"role":"caption"}},
+      {"id":"locked.slider","type":"slider","binding":"volume","min":0,"max":100,"step":5,"disabled":true,"style":{"width":"fill"}},
       {"id":"locked.input","type":"input","binding":"locked","disabled":true,"style":{"width":"fill"}},
-      {"id":"locked.select","type":"select","binding":"region","options":["Europe","Asia Pacific","Americas"],"disabled":true,"style":{"width":{"fixed":280}}},
-      {"id":"locked.checkbox","type":"checkbox","binding":"consent","label":"Disabled checkbox (mirrors confirmation)","disabled":true},
-      {"id":"locked.toggle","type":"toggle","binding":"sync","label":"Disabled switch (mirrors sync)","disabled":true},
+      {"id":"locked.select","type":"select","binding":"region","options":["欧洲","亚太","美洲"],"disabled":true,"style":{"width":{"fixed":280}}},
+      {"id":"locked.checkbox","type":"checkbox","binding":"consent","label":"禁用复选框（同步显示确认状态）","disabled":true},
+      {"id":"locked.toggle","type":"toggle","binding":"sync","label":"禁用开关（同步显示后台同步状态）","disabled":true},
       {"id":"form.actions","type":"column","style":{"width":"fill","align":"end"},"children":[
-        {"id":"form.submit","type":"button","label":"Validate form","action":"form.submit"}
+        {"id":"form.submit","type":"button","label":"校验表单","action":"form.submit"}
       ]},
       {"id":"form.result","type":"bound_text","binding":"result","style":{"role":"caption"}}
     ]}

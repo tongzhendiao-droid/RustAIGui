@@ -21,6 +21,7 @@ mod tests {
 pub enum Value {
     Text(String),
     Bool(bool),
+    Number(i32),
 }
 
 /// Events describe intent; the host decides when to apply them.
@@ -92,6 +93,11 @@ impl Bindings {
                 binding,
                 disabled: false,
                 ..
+            }
+            | Kind::Slider {
+                binding,
+                disabled: false,
+                ..
             } => {
                 let mut candidate = self.clone();
                 candidate.set(binding, value.clone())?;
@@ -123,22 +129,48 @@ impl Document {
     pub fn validate_bindings(&self, state: &Bindings) -> Result<(), String> {
         fn visit(node: &Node, state: &Bindings) -> Result<(), String> {
             let reference = match &node.kind {
-                Kind::Input { binding, .. }
-                | Kind::Select { binding, .. }
-                | Kind::BoundText { binding } => Some((binding, Some(false))),
-                Kind::Checkbox { binding, .. } | Kind::Toggle { binding, .. } => {
-                    Some((binding, Some(true)))
-                }
-                Kind::FieldError { binding } => Some((binding, None)),
+                Kind::Input { binding, .. } | Kind::Select { binding, .. } => Some((binding, 0)),
+                Kind::Checkbox { binding, .. } | Kind::Toggle { binding, .. } => Some((binding, 1)),
+                Kind::Slider { binding, .. } => Some((binding, 2)),
+                Kind::BoundText { binding } => Some((binding, 3)),
+                Kind::FieldError { binding } => Some((binding, 4)),
                 _ => None,
             };
-            if let Some((binding, boolean)) = reference {
+            if let Some((binding, expected)) = reference {
                 let value = state
                     .get(binding)
                     .ok_or_else(|| format!("missing binding {binding:?} on node {:?}", node.id))?;
-                if boolean.is_some_and(|expected| expected != matches!(value, Value::Bool(_))) {
+                let valid = match expected {
+                    0 => matches!(value, Value::Text(_)),
+                    1 => matches!(value, Value::Bool(_)),
+                    2 => matches!(value, Value::Number(_)),
+                    3 => matches!(value, Value::Text(_) | Value::Number(_)),
+                    _ => true,
+                };
+                if !valid {
                     return Err(format!(
                         "type mismatch for binding {binding:?} on node {:?}",
+                        node.id
+                    ));
+                }
+            }
+            if let Kind::Slider {
+                binding,
+                min,
+                max,
+                step,
+                ..
+            } = &node.kind
+            {
+                crate::schema::validate_slider_range(*min, *max, *step)
+                    .map_err(|error| format!("{error} on node {:?}", node.id))?;
+                if let Some(Value::Number(value)) = state.get(binding)
+                    && (*value < *min
+                        || *value > *max
+                        || (i64::from(*value) - i64::from(*min)) % i64::from(*step) != 0)
+                {
+                    return Err(format!(
+                        "invalid slider value for binding {binding:?} on node {:?}",
                         node.id
                     ));
                 }
@@ -199,7 +231,7 @@ impl Document {
                 let invalid = match state.get(binding) {
                     Some(Value::Text(value)) => value.trim().is_empty(),
                     Some(Value::Bool(value)) => !value,
-                    None => false, // references were checked above
+                    Some(Value::Number(_)) | None => false, // references were checked above
                 };
                 if invalid {
                     errors

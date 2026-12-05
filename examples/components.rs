@@ -43,12 +43,13 @@ fn boot() -> Catalogue {
     let bindings = Bindings::new([
         ("name".into(), Value::Text(String::new())),
         ("consent".into(), Value::Bool(false)),
-        ("region".into(), Value::Text("Europe".into())),
+        ("region".into(), Value::Text("欧洲".into())),
         ("sync".into(), Value::Bool(true)),
-        ("locked".into(), Value::Text("Read only".into())),
+        ("volume".into(), Value::Number(50)),
+        ("locked".into(), Value::Text("只读内容".into())),
         (
             "result".into(),
-            Value::Text("Complete the required fields to try submission.".into()),
+            Value::Text("填写必填项后试试提交。".into()),
         ),
     ]);
     document
@@ -60,7 +61,7 @@ fn boot() -> Catalogue {
         light: false,
         violet: false,
         rounded: true,
-        status: "Style controls affect the actual native components.".into(),
+        status: "样式调整会作用于真实原生组件。".into(),
     }
 }
 
@@ -78,7 +79,9 @@ fn update(state: &mut Catalogue, message: Message) {
         Message::Radius => state.rounded = !state.rounded,
         Message::Ui(event) => {
             if let Err(error) = handle_event(state, event) {
-                state.status = format!("Event rejected: {error}");
+                eprintln!("组件操作失败：{error}");
+                state.status =
+                    "操作未生效，请检查字段类型、范围或禁用状态；详细诊断见终端。".into();
             }
         }
         Message::Reload => match std::fs::read_to_string(SOURCE)
@@ -86,9 +89,12 @@ fn update(state: &mut Catalogue, message: Message) {
             .and_then(|source| replace_document(state, &source))
         {
             Ok(()) => {
-                state.status = "Styles reloaded; theme controls preserved.".into();
+                state.status = "界面已重载，主题和输入保持不变。".into();
             }
-            Err(error) => state.status = format!("Reload rejected: {error}"),
+            Err(error) => {
+                eprintln!("界面重载失败：{error}");
+                state.status = "重载失败，原界面和输入已保留；请在终端查看详细诊断。".into();
+            }
         },
     }
 }
@@ -97,22 +103,31 @@ fn handle_event(state: &mut Catalogue, event: UiEvent) -> Result<(), String> {
     match event {
         UiEvent::Change { .. } => {
             state.bindings.apply(&state.document, &event)?;
-            state.status = "Binding updated · changes stay in this window".into();
+            state.status = "内容已更新 · 所有修改仅保留在当前窗口".into();
         }
         UiEvent::Action(action) => {
             if !ACTIONS.contains(&action.as_str()) {
-                return Err(format!("unknown action {action:?}"));
+                return Err(format!("未知操作：{action:?}"));
             }
             if action == "form.submit" {
                 let errors = state.document.field_errors(&state.bindings)?;
                 let result = if errors.is_empty() {
-                    "Form accepted · memory only, nothing sent or saved."
+                    "表单校验通过 · 仅更新内存，未发送或保存。"
                 } else {
-                    "Please complete the required fields."
+                    "请完成必填项。"
                 };
                 state.bindings.set("result", Value::Text(result.into()))?;
             }
-            state.status = format!("Received: {action} · preview only, no files modified");
+            let label = match action.as_str() {
+                "create" => "创建项目",
+                "details" => "查看详情",
+                "learn" => "了解更多",
+                "delete" => "删除草稿",
+                "disabled" => "禁用操作",
+                "form.submit" => "校验表单",
+                _ => unreachable!(),
+            };
+            state.status = format!("操作：{label} · 仅演示，未修改文件");
         }
     }
     Ok(())
@@ -137,17 +152,17 @@ fn palette(state: &Catalogue) -> Palette {
 
 fn view(state: &Catalogue) -> Element<'_, Message> {
     let controls = row![
-        text("LUMA / Collection").size(22),
+        text("LUMA / 组件展示").size(22),
         iced::widget::space().width(Fill),
         button(if state.light {
-            "Dark theme"
+            "深色主题"
         } else {
-            "Light theme"
+            "浅色主题"
         })
         .on_press(Message::Theme),
-        button("Accent").on_press(Message::Accent),
-        button("Corners").on_press(Message::Radius),
-        button("Reload JSON").on_press(Message::Reload),
+        button("强调色").on_press(Message::Accent),
+        button("圆角").on_press(Message::Radius),
+        button("重载界面").on_press(Message::Reload),
     ]
     .spacing(12)
     .align_y(iced::Alignment::Center);
@@ -158,7 +173,12 @@ fn view(state: &Catalogue) -> Element<'_, Message> {
         Message::Ui,
     ) {
         Ok(content) => content,
-        Err(error) => text(error).color(palette(state).danger).into(),
+        Err(error) => {
+            eprintln!("界面渲染失败：{error}");
+            text("界面无法显示，请检查绑定配置；详细诊断见终端。")
+                .color(palette(state).danger)
+                .into()
+        }
     };
     container(
         column![
@@ -176,7 +196,8 @@ fn view(state: &Catalogue) -> Element<'_, Message> {
 
 fn main() -> iced::Result {
     iced::application(boot, update, view)
-        .title("Luma — Component Collection")
+        .default_font(iced::Font::with_name("Noto Sans CJK SC"))
+        .title("Luma — 原生组件展示")
         .theme(|state: &Catalogue| palette(state).theme())
         .window_size((1200.0, 850.0))
         .run()
@@ -201,13 +222,14 @@ fn form_events_and_reload_preserve_real_state() {
     handle_event(&mut state, UiEvent::Action("form.submit".into())).unwrap();
     assert_eq!(
         state.bindings.get("result"),
-        Some(&Value::Text("Please complete the required fields.".into()))
+        Some(&Value::Text("请完成必填项。".into()))
     );
     for (id, value) in [
-        ("name.input", Value::Text("Native workspace".into())),
+        ("name.input", Value::Text("原生工作空间".into())),
         ("consent.checkbox", Value::Bool(true)),
-        ("region.select", Value::Text("Asia Pacific".into())),
+        ("region.select", Value::Text("亚太".into())),
         ("sync.toggle", Value::Bool(false)),
+        ("volume.slider", Value::Number(75)),
     ] {
         handle_event(
             &mut state,
@@ -222,7 +244,7 @@ fn form_events_and_reload_preserve_real_state() {
     assert_eq!(
         state.bindings.get("result"),
         Some(&Value::Text(
-            "Form accepted · memory only, nothing sent or saved.".into()
+            "表单校验通过 · 仅更新内存，未发送或保存。".into()
         ))
     );
     let before = state.bindings.clone();
@@ -231,6 +253,7 @@ fn form_events_and_reload_preserve_real_state() {
         "locked.select",
         "locked.checkbox",
         "locked.toggle",
+        "locked.slider",
     ] {
         assert!(
             handle_event(
@@ -249,14 +272,15 @@ fn form_events_and_reload_preserve_real_state() {
     for invalid in [
         source.replace("\"binding\":\"name\"", "\"binding\":\"missing\""),
         source.replace("\"binding\":\"consent\"", "\"binding\":\"name\""),
-        source.replace("\"Asia Pacific\"", "\"Elsewhere\""),
+        source.replace("\"亚太\"", "\"Elsewhere\""),
+        source.replace("\"step\":5", "\"step\":10"),
     ] {
         assert!(replace_document(&mut state, &invalid).is_err());
         assert_eq!(state.document, old_document);
         assert_eq!(state.bindings, before);
     }
     state.light = true;
-    replace_document(&mut state, &source.replace("Less noise.", "Fresh look.")).unwrap();
+    replace_document(&mut state, &source.replace("少一点喧嚣。", "焕然一新。")).unwrap();
     assert_eq!(state.bindings, before);
     assert!(state.light);
     assert!(handle_event(&mut state, UiEvent::Action("unknown".into())).is_err());
@@ -272,5 +296,5 @@ fn collection_and_live_controls_use_public_api() {
     assert!(state.light && state.violet && !state.rounded);
     assert_eq!(palette(&state).radius, 4.0);
     update(&mut state, Message::Ui(UiEvent::Action("create".into())));
-    assert!(state.status.contains("create"));
+    assert!(state.status.contains("创建项目"));
 }
