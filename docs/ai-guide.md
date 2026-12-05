@@ -200,4 +200,4 @@ select.options 必须非空，每项去除空白后非空，且按原始字符�
 
 ## 大数据列表与表格
 
-使用独立公共 `DataView` Rust API，单列列表、多列表格共享虚拟化实现。宿主一次性传入数据，view仅借用并构造可见范围；不要向JSON写入万行children，也不要臆造table/virtual_list节点。见 `docs/data-view.md` 的接入、DataEvent revision、固定行高/列宽限制。统一面板底部可查看一万行演示，不需要新窗口。
+使用独立公共 `DataView` Rust API，单列列表、多列表格共享虚拟化实现。宿主一次性传入数据，view仅借用并构造可见范围；不要向JSON写入万行children，也不要臆造table/virtual_list节点。稳定数据使用 `DataRow { id, cells }` 与 `with_ids/replace_with_ids`；`set_query` 在数据变化时计算索引，切勿在 view 内排序。原生键盘导航必须用 `apply_task` 并执行返回 Task；`scroll_to_id` 同样返回 Task。横向表头与行共享视口，查询变化拒绝旧版本事件。见 `docs/data-view.md` 的完整接入、DataEvent revision、固定行高/列宽限制。统一面板底部可查看一万行演示，不需要新窗口。

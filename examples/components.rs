@@ -32,6 +32,9 @@ struct Catalogue {
     edit_text: String,
     data_table: luma_native::DataView,
     data_list: luma_native::DataView,
+    data_filter: String,
+    data_descending: bool,
+    data_target: String,
 }
 
 #[derive(Debug, Clone)]
@@ -52,6 +55,11 @@ enum Message {
     Table(luma_native::DataEvent),
     List(luma_native::DataEvent),
     ReplaceData,
+    FilterData(String),
+    ApplyFilter,
+    SortData,
+    DataTarget(String),
+    JumpData,
 }
 
 fn boot() -> Catalogue {
@@ -103,7 +111,10 @@ fn open_catalogue(
     let _ = runtime.assets.image("broken", b"invalid image");
     Ok(Catalogue {
         source,
-        data_table: luma_native::DataView::new(
+        data_filter: String::new(),
+        data_descending: false,
+        data_target: "project-5000".into(),
+        data_table: luma_native::DataView::with_ids(
             vec![
                 luma_native::DataColumn {
                     label: "编号".into(),
@@ -111,14 +122,14 @@ fn open_catalogue(
                 },
                 luma_native::DataColumn {
                     label: "项目".into(),
-                    width: 220,
+                    width: 420,
                 },
                 luma_native::DataColumn {
                     label: "状态".into(),
-                    width: 140,
+                    width: 220,
                 },
             ],
-            table_rows(10_000),
+            identified_table_rows(10_000),
             36,
             288,
             3,
@@ -219,6 +230,17 @@ fn table_rows(count: usize) -> Vec<Vec<String>> {
         .collect()
 }
 
+fn identified_table_rows(count: usize) -> Vec<luma_native::DataRow> {
+    table_rows(count)
+        .into_iter()
+        .enumerate()
+        .map(|(index, cells)| luma_native::DataRow {
+            id: format!("project-{}", index + 1),
+            cells,
+        })
+        .collect()
+}
+
 fn update(state: &mut Catalogue, message: Message) -> iced::Task<Message> {
     match message {
         Message::Table(event) | Message::List(event)
@@ -231,16 +253,53 @@ fn update(state: &mut Catalogue, message: Message) -> iced::Task<Message> {
             return iced::Task::none();
         }
         Message::Table(event) => {
-            if let Err(error) = state.data_table.apply(event) {
+            return state.data_table.apply_task(event).unwrap_or_else(|error| {
+                state.status = error;
+                iced::Task::none()
+            });
+        }
+        Message::List(event) => {
+            return state.data_list.apply_task(event).unwrap_or_else(|error| {
+                state.status = error;
+                iced::Task::none()
+            });
+        }
+        Message::FilterData(value) => {
+            state.data_filter = value;
+            return iced::Task::none();
+        }
+        Message::DataTarget(value) => {
+            state.data_target = value;
+            return iced::Task::none();
+        }
+        Message::ApplyFilter | Message::SortData | Message::JumpData
+            if state
+                .runtime
+                .active_modal(state.source.document(), &state.bindings)
+                .is_some() =>
+        {
+            return iced::Task::none();
+        }
+        Message::ApplyFilter | Message::SortData => {
+            if matches!(message, Message::SortData) {
+                state.data_descending = !state.data_descending;
+            }
+            if let Err(error) = state
+                .data_table
+                .set_query(&state.data_filter, Some((0, state.data_descending)))
+            {
                 state.status = error;
             }
             return iced::Task::none();
         }
-        Message::List(event) => {
-            if let Err(error) = state.data_list.apply(event) {
-                state.status = error;
-            }
-            return iced::Task::none();
+        Message::JumpData => {
+            return state
+                .data_table
+                .scroll_to_id(&state.data_target)
+                .unwrap_or_else(|error| {
+                    state.status = error;
+                    iced::Task::none()
+                });
         }
         Message::ReplaceData => {
             if state
@@ -248,14 +307,14 @@ fn update(state: &mut Catalogue, message: Message) -> iced::Task<Message> {
                 .active_modal(state.source.document(), &state.bindings)
                 .is_none()
             {
-                let count = if state.data_table.len() == 10_000 {
+                let count = if state.data_table.total_len() == 10_000 {
                     100
                 } else {
                     10_000
                 };
                 state
                     .data_table
-                    .replace(table_rows(count))
+                    .replace_with_ids(identified_table_rows(count))
                     .expect("valid replacement");
             }
             return iced::Task::none();
@@ -479,16 +538,31 @@ fn view(state: &Catalogue) -> Element<'_, Message> {
     }
     let data_section = column![
         text("数据视图 / 固定行高虚拟化").size(24),
-        text("宿主持有数据，不写入 JSON；表头固定，滚动仅构建可见行及预取行。").size(14),
+        text("横向滚动保持表头对齐；点击列表后按↑↓选择，Tab/Escape退出键盘导航。").size(14),
+        row![
+            iced::widget::text_input("筛选单元格（点击应用）", &state.data_filter)
+                .on_input(Message::FilterData),
+            button("应用筛选").on_press(Message::ApplyFilter),
+            button(if state.data_descending {
+                "改为升序"
+            } else {
+                "改为降序"
+            })
+            .on_press(Message::SortData),
+        ]
+        .spacing(8),
+        row![
+            iced::widget::text_input("稳定行 ID，例如 project-5000", &state.data_target)
+                .on_input(Message::DataTarget),
+            button("选择并定位").on_press(Message::JumpData),
+        ]
+        .spacing(8),
         button("切换表格数据：100 / 10,000 行").on_press(Message::ReplaceData),
         text(format!(
-            "表格 {} 行 · 当前构建 {} 行 · 选中 {}",
+            "表格筛选后 {} 行 · 当前构建 {} 行 · 选中稳定 ID {}",
             state.data_table.len(),
             state.data_table.visible_range().len(),
-            state
-                .data_table
-                .selected()
-                .map_or("无".into(), |i| (i + 1).to_string())
+            state.data_table.selected_id().unwrap_or("无")
         )),
         state.data_table.view(palette(state), Message::Table),
         text(format!(
@@ -608,25 +682,30 @@ fn data_views_select_replace_and_respect_modal_scope() {
     use luma_native::DataEvent;
     let fixture = Fixture::new();
     let mut state = open_catalogue(&fixture.0).unwrap();
+    let revision = state.data_table.revision();
     let _ = update(
         &mut state,
-        Message::Table(DataEvent::Select {
-            revision: 0,
-            index: 2,
-        }),
+        Message::Table(DataEvent::Select { revision, index: 2 }),
     );
     assert_eq!(state.data_table.selected(), Some(2));
     let _ = update(&mut state, Message::ReplaceData);
     assert_eq!(state.data_table.len(), 100);
-    assert_eq!(state.data_table.selected(), None);
+    assert_eq!(state.data_table.selected_id(), Some("project-3"));
     let _ = update(
         &mut state,
-        Message::Table(DataEvent::Select {
-            revision: 0,
-            index: 2,
-        }),
+        Message::Table(DataEvent::Select { revision, index: 1 }),
     );
-    assert_eq!(state.data_table.selected(), None);
+    assert_eq!(state.data_table.selected_id(), Some("project-3"));
+    let _ = update(&mut state, Message::FilterData("not found".into()));
+    assert_eq!(state.data_table.len(), 100);
+    let _ = update(&mut state, Message::ApplyFilter);
+    assert!(state.data_table.is_empty());
+    let _ = update(&mut state, Message::FilterData(String::new()));
+    let _ = update(&mut state, Message::SortData);
+    assert_eq!(state.data_table.selected_id(), Some("project-3"));
+    let _ = update(&mut state, Message::DataTarget("project-99".into()));
+    let _ = update(&mut state, Message::JumpData);
+    assert_eq!(state.data_table.selected_id(), Some("project-99"));
     state.bindings.set("modal_open", Value::Bool(true)).unwrap();
     let _ = update(
         &mut state,

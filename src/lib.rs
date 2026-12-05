@@ -29,7 +29,7 @@ mod state;
 
 pub use actions::Actions;
 pub use assets::Assets;
-pub use data_view::{DataColumn, DataEvent, DataView};
+pub use data_view::{DataColumn, DataEvent, DataRow, DataView};
 pub use iced;
 pub use inspection::NodeInfo;
 pub use reload::{ReloadError, ReloadFile, ReloadStatus};

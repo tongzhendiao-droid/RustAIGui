@@ -134,7 +134,7 @@ fn real_layout_contains_only_visible_rows_and_header_widths_match() {
     assert_eq!(header.children()[1].size().width, 240.0);
     let content = &column.children()[1].children()[0];
     assert_eq!(content.size().height, 320000.0);
-    let cells = &content.children()[1].children()[0].children()[0];
+    let cells = &content.children()[1].children()[0];
     assert_eq!(cells.children()[0].size().width, 120.0);
     assert_eq!(cells.children()[1].size().width, 240.0);
 }
@@ -145,15 +145,22 @@ fn data_replacement_rebuilds_native_scroll_state() {
     let element = view.view(Palette::default(), |event| event);
     let mut tree = iced::advanced::widget::Tree::new(element.as_widget());
     // Put a marker in the native scroll subtree: revision-keyed replacement must discard it.
-    tree.children[1]
+    tree.children[0].children[0].children[1].children[0]
         .children
         .push(iced::advanced::widget::Tree::empty());
-    let old_count = tree.children[1].children.len();
+    let old_count = tree.children[0].children[0].children[1].children[0]
+        .children
+        .len();
     drop(element);
     view.replace(data(100)).unwrap();
     let element = view.view(Palette::default(), |event| event);
     tree.diff(element.as_widget());
-    assert_eq!(tree.children[1].children.len(), old_count - 1);
+    assert_eq!(
+        tree.children[0].children[0].children[1].children[0]
+            .children
+            .len(),
+        old_count - 1
+    );
 }
 
 #[test]
@@ -175,7 +182,7 @@ fn scrolling_reconciles_spacers_and_rows_without_state_panics() {
         .unwrap();
         let mut element = view.view(Palette::default(), |event| event);
         tree.diff(element.as_widget());
-        let rows = &tree.children[1].children[0].children;
+        let rows = &tree.children[0].children[0].children[1].children[0].children[0].children;
         let first_row = usize::from(view.visible_range().start > 0);
         for (index, row) in rows
             .iter()

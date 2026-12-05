@@ -117,7 +117,7 @@ cargo run --example edit_node
 
 ## 虚拟列表与表格
 
-统一中文面板底部已加入一万行列表与固定表头表格，可滚动、选择行及替换数据。两者共用公共 `DataView`，数据由宿主持有，不进入每帧 JSON；仅构造可见行和 overscan。当前是固定行高、固定列宽的 Rust API，不是新增 JSON 节点。接口、限制和真实布局基准见 [docs/data-view.md](docs/data-view.md)。运行 `cargo run --release --example data_bench` 复测。
+统一中文面板底部已加入一万行列表与固定表头表格，支持横向/纵向滚动、稳定行 ID 选择、保留选择的数据更新、排序/筛选/空结果、点击后上下键导航与按 ID 定位。面板包含同一套交互控制，不另开示例。两者共用公共 `DataView`，数据由宿主持有，不进入每帧 JSON；仅构造可见行和 overscan。当前是固定行高、固定列宽的 Rust API，不是新增 JSON 节点。接口、限制和真实布局基准见 [docs/data-view.md](docs/data-view.md)。运行 `cargo run --release --example data_bench` 复测。
 
 ## 机器可读节点检查
 

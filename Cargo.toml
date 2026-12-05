@@ -12,3 +12,4 @@ usvg = { version = "0.45", default-features = false }
 
 [dev-dependencies]
 iced_tiny_skia = "0.14.1"
+iced_runtime = "0.14.0"

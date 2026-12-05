@@ -1,5 +1,7 @@
 //! Fixed-height host-owned data views. Data is never embedded into UI JSON.
+mod guard;
 use crate::Palette;
+use guard::Guard;
 use iced::widget::{Row, button, container, scrollable, space, text};
 use iced::{Element, Fill};
 use std::ops::Range;
@@ -10,11 +12,18 @@ pub struct DataColumn {
     pub width: u16,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataRow {
+    pub id: String,
+    pub cells: Vec<String>,
+}
+
 /// Events carry a revision so queued events cannot select a replaced dataset.
 #[derive(Debug, Clone)]
 pub enum DataEvent {
     Scroll { revision: u64, offset: f32 },
     Select { revision: u64, index: usize },
+    Navigate { revision: u64, direction: i8 },
 }
 
 /// A list (one column) or table (multiple columns), with immutable-width columns.
@@ -32,6 +41,11 @@ pub enum DataEvent {
 pub struct DataView {
     columns: Vec<DataColumn>,
     rows: Vec<Vec<String>>,
+    ids: Vec<String>,
+    order: Vec<usize>,
+    filter: String,
+    sort: Option<(usize, bool)>,
+    selected_id: Option<String>,
     row_height: u16,
     viewport_height: u16,
     overscan: u16,
@@ -52,12 +66,25 @@ impl DataView {
         if columns.is_empty() || columns.iter().any(|c| c.width < 24) {
             return Err("columns must be nonempty with widths >= 24".into());
         }
+        if columns
+            .iter()
+            .map(|column| u64::from(column.width))
+            .sum::<u64>()
+            > 16_777_216
+        {
+            return Err("columns exceed fixed-coordinate width budget".into());
+        }
         if row_height < 24 || viewport_height < row_height || overscan > 64 {
             return Err("require row height >= 24, viewport >= row height, overscan <= 64".into());
         }
         let view = Self {
             columns,
             rows: Vec::new(),
+            ids: (0..rows.len()).map(|i| i.to_string()).collect(),
+            order: (0..rows.len()).collect(),
+            filter: String::new(),
+            sort: None,
+            selected_id: None,
             row_height,
             viewport_height,
             overscan,
@@ -85,7 +112,10 @@ impl DataView {
     pub fn replace(&mut self, rows: Vec<Vec<String>>) -> Result<(), String> {
         self.validate_rows(&rows)?;
         let revision = self.revision.checked_add(1).ok_or("revision exhausted")?;
+        self.ids = (0..rows.len()).map(|i| i.to_string()).collect();
         self.rows = rows;
+        self.selected_id = None;
+        self.rebuild_order();
         self.revision = revision;
         self.offset = 0.0;
         self.selected = None;
@@ -94,10 +124,19 @@ impl DataView {
     }
 
     pub fn len(&self) -> usize {
+        self.order.len()
+    }
+    pub fn total_len(&self) -> usize {
         self.rows.len()
     }
+    pub fn selected_id(&self) -> Option<&str> {
+        self.selected_id.as_deref()
+    }
+    pub fn row_id(&self, index: usize) -> Option<&str> {
+        self.order.get(index).map(|&i| self.ids[i].as_str())
+    }
     pub fn is_empty(&self) -> bool {
-        self.rows.is_empty()
+        self.order.is_empty()
     }
     pub fn revision(&self) -> u64 {
         self.revision
@@ -106,7 +145,7 @@ impl DataView {
         self.selected
     }
     pub fn row(&self, index: usize) -> Option<&[String]> {
-        self.rows.get(index).map(Vec::as_slice)
+        self.order.get(index).map(|&i| self.rows[i].as_slice())
     }
 
     /// Constant-time range calculation, including overscan on both sides.
@@ -141,13 +180,175 @@ impl DataView {
                     return Err("invalid, stale or unmounted row selection".into());
                 }
                 self.selected = Some(index);
+                self.selected_id = Some(self.ids[self.order[index]].clone());
+            }
+            DataEvent::Navigate {
+                revision,
+                direction,
+            } => {
+                if revision != self.revision || ![-1, 1].contains(&direction) {
+                    return Err("invalid or stale navigation event".into());
+                }
+                if self.is_empty() {
+                    return Ok(());
+                }
+                let index = match self.selected {
+                    Some(i) if direction < 0 => i.saturating_sub(1),
+                    Some(i) => (i + 1).min(self.len() - 1),
+                    None if direction < 0 => self.len() - 1,
+                    None => 0,
+                };
+                self.selected = Some(index);
+                self.selected_id = Some(self.ids[self.order[index]].clone());
+                self.reveal(index);
             }
         }
         Ok(())
     }
 
+    /// Explicit stable IDs; duplicate/blank IDs are rejected.
+    pub fn with_ids(
+        columns: Vec<DataColumn>,
+        rows: Vec<DataRow>,
+        row_height: u16,
+        viewport_height: u16,
+        overscan: u16,
+    ) -> Result<Self, String> {
+        let mut view = Self::new(columns, Vec::new(), row_height, viewport_height, overscan)?;
+        view.replace_with_ids(rows)?;
+        Ok(view)
+    }
+
+    /// Preserve selection by ID. Scroll resets; filtered-out selections remain remembered.
+    pub fn replace_with_ids(&mut self, rows: Vec<DataRow>) -> Result<(), String> {
+        let mut seen = std::collections::HashSet::new();
+        for row in &rows {
+            if row.id.trim().is_empty() || !seen.insert(row.id.as_str()) {
+                return Err("row IDs must be nonempty and unique".into());
+            }
+        }
+        let (ids, cells): (Vec<_>, Vec<_>) =
+            rows.into_iter().map(|row| (row.id, row.cells)).unzip();
+        self.validate_rows(&cells)?;
+        let revision = self.revision.checked_add(1).ok_or("revision exhausted")?;
+        if self
+            .selected_id
+            .as_ref()
+            .is_some_and(|selected| !ids.contains(selected))
+        {
+            self.selected_id = None;
+        }
+        self.ids = ids;
+        self.rows = cells;
+        self.rebuild_order();
+        self.reset_scroll(revision);
+        Ok(())
+    }
+
+    fn rebuild_order(&mut self) {
+        self.order = (0..self.rows.len())
+            .filter(|&i| {
+                self.filter.is_empty()
+                    || self.rows[i].iter().any(|cell| cell.contains(&self.filter))
+            })
+            .collect();
+        if let Some((column, descending)) = self.sort {
+            self.order.sort_by(|&a, &b| {
+                let order = self.rows[a][column].cmp(&self.rows[b][column]);
+                if descending { order.reverse() } else { order }
+            });
+        }
+        self.selected = self
+            .selected_id
+            .as_ref()
+            .and_then(|id| self.order.iter().position(|&i| &self.ids[i] == id));
+    }
+
+    fn reset_scroll(&mut self, revision: u64) {
+        self.revision = revision;
+        self.offset = 0.0;
+        self.scroll_id = iced::widget::Id::unique();
+    }
+
+    /// Case-sensitive substring and stable lexicographic sort. Calculated here, never in view.
+    /// sort = (column, descending). Selection is retained even when filtered out.
+    pub fn set_query(
+        &mut self,
+        filter: impl Into<String>,
+        sort: Option<(usize, bool)>,
+    ) -> Result<(), String> {
+        if sort.is_some_and(|(column, _)| column >= self.columns.len()) {
+            return Err("invalid sort column".into());
+        }
+        let filter = filter.into();
+        if self.filter == filter && self.sort == sort {
+            return Ok(());
+        }
+        let revision = self.revision.checked_add(1).ok_or("revision exhausted")?;
+        self.filter = filter;
+        self.sort = sort;
+        self.rebuild_order();
+        self.reset_scroll(revision);
+        Ok(())
+    }
+
+    fn reveal(&mut self, index: usize) {
+        let top = index as f32 * f32::from(self.row_height);
+        let bottom = top + f32::from(self.row_height);
+        if top < self.offset {
+            self.offset = top;
+        }
+        if bottom > self.offset + f32::from(self.viewport_height) {
+            self.offset = bottom - f32::from(self.viewport_height);
+        }
+        let max = (self.len() as f32 * f32::from(self.row_height)
+            - f32::from(self.viewport_height))
+        .max(0.0);
+        self.offset = self.offset.min(max);
+    }
+
+    /// Host must execute this task to synchronize native scrolling after navigation.
+    pub fn apply_task<Message: Send + 'static>(
+        &mut self,
+        event: DataEvent,
+    ) -> Result<iced::Task<Message>, String> {
+        let navigate = matches!(event, DataEvent::Navigate { .. });
+        self.apply(event)?;
+        Ok(if navigate {
+            self.scroll_task()
+        } else {
+            iced::Task::none()
+        })
+    }
+
+    pub fn scroll_to_id<Message: Send + 'static>(
+        &mut self,
+        id: &str,
+    ) -> Result<iced::Task<Message>, String> {
+        let index = self
+            .order
+            .iter()
+            .position(|&i| self.ids[i] == id)
+            .ok_or_else(|| format!("unknown or filtered row ID {id:?}"))?;
+        self.selected = Some(index);
+        self.selected_id = Some(id.into());
+        self.reveal(index);
+        Ok(self.scroll_task())
+    }
+
+    fn scroll_task<Message: Send + 'static>(&self) -> iced::Task<Message> {
+        iced::widget::operation::scroll_to(
+            self.scroll_id.clone(),
+            scrollable::AbsoluteOffset {
+                x: 0.0,
+                y: self.offset,
+            },
+        )
+    }
+
     /// Only the current range is constructed. Header stays outside vertical scroll.
-    /// Fixed widths deliberately clip at a narrow parent; this is not responsive layout.
+    /// Fixed-width columns share one horizontal scroll viewport with the header.
+    /// Click to activate Up/Down navigation; host executes apply_task for native scrolling.
     pub fn view<'a, Message: Clone + 'a>(
         &'a self,
         palette: Palette,
@@ -167,21 +368,25 @@ impl DataView {
             ));
         }
         for index in range.clone() {
-            let cells = Row::with_children(self.rows[index].iter().zip(&self.columns).map(
-                |(value, column)| {
-                    container(
-                        text(value)
-                            .size(14)
-                            .wrapping(iced::widget::text::Wrapping::None),
-                    )
-                    .padding([0, 10])
-                    .width(f32::from(column.width))
-                    .height(f32::from(self.row_height))
-                    .align_y(iced::alignment::Vertical::Center)
-                    .clip(true)
-                    .into()
-                },
-            ));
+            let cells = Row::with_children(
+                self.row(index)
+                    .expect("visible row")
+                    .iter()
+                    .zip(&self.columns)
+                    .map(|(value, column)| {
+                        container(
+                            text(value)
+                                .size(14)
+                                .wrapping(iced::widget::text::Wrapping::None),
+                        )
+                        .padding([0, 10])
+                        .width(f32::from(column.width))
+                        .height(f32::from(self.row_height))
+                        .align_y(iced::alignment::Vertical::Center)
+                        .clip(true)
+                        .into()
+                    }),
+            );
             let selected = self.selected == Some(index);
             items.push((
                 index,
@@ -223,12 +428,22 @@ impl DataView {
                     .into(),
             ));
         }
-        // iced's keyed diff calls Widget::diff directly, without Tree::diff's
-        // tag check. A recycled Space state cannot be used by a Button. Give
-        // every slot the same Column shape; its child diff checks widget tags.
-        let items = items
-            .into_iter()
-            .map(|(key, item)| (key, iced::widget::Column::from_vec(vec![item]).into()));
+        if self.is_empty() {
+            items.push((
+                usize::MAX - 2,
+                container(text("没有匹配的数据").color(palette.muted))
+                    .padding(12)
+                    .width(width)
+                    .into(),
+            ));
+        }
+        // Exact slot identity guards cancel a press when a recycled row changes.
+        let items = items.into_iter().map(|(key, item)| {
+            (
+                key,
+                Guard::new(item, (revision, key, self.offset.to_bits()), None).into_element(),
+            )
+        });
         let body = scrollable(iced::widget::keyed::Column::with_children(items).width(width))
             .id(self.scroll_id.clone())
             .height(f32::from(self.viewport_height))
@@ -248,15 +463,24 @@ impl DataView {
                 .clip(true)
                 .into()
         }));
-        container(
-            iced::widget::keyed::Column::with_children([
-                ((false, 0), header.into()),
-                ((true, self.revision), body.into()),
-            ])
-            .spacing(0),
+        let vertical = iced::widget::Column::with_children([
+            header.into(),
+            Guard::new(body.into(), (revision, 0, 0), None)
+                .vertical_only()
+                .into_element(),
+        ]);
+        // A single horizontal viewport moves the header and body together.
+        let horizontal = scrollable(vertical).horizontal().width(Fill);
+        Guard::new(
+            horizontal.into(),
+            (0, 0, 0),
+            Some(Box::new(move |direction| {
+                on_event(DataEvent::Navigate {
+                    revision,
+                    direction,
+                })
+            })),
         )
-        .width(Fill)
-        .clip(true)
-        .into()
+        .into_element()
     }
 }

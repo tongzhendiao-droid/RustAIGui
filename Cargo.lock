@@ -1693,6 +1693,7 @@ name = "luma-native"
 version = "0.1.0"
 dependencies = [
  "iced",
+ "iced_runtime",
  "iced_tiny_skia",
  "image",
  "serde",
