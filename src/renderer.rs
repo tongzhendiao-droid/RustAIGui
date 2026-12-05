@@ -231,6 +231,8 @@ pub fn render<'a, Message: Clone + 'a>(
         None,
         on_action,
         None::<fn(UiEvent) -> Message>,
+        None,
+        None::<fn(crate::ExperienceEvent) -> Message>,
     )
 }
 
@@ -249,9 +251,80 @@ pub fn render_bound<'a, Message: Clone + 'a>(
         Some(&errors),
         move |action| on_event(UiEvent::Action(action)),
         Some(on_event),
+        None,
+        None::<fn(crate::ExperienceEvent) -> Message>,
     ))
 }
 
+/// Full resource/editor/modal renderer. Call Runtime::sync after accepted changes.
+pub fn render_experience<'a, Message: Clone + 'a>(
+    document: &'a Document,
+    state: &'a Bindings,
+    runtime: &'a crate::Runtime,
+    palette: Palette,
+    on_event: impl Fn(crate::ExperienceEvent) -> Message + Copy + 'a,
+) -> Result<Element<'a, Message>, String> {
+    let errors = document.field_errors(state)?;
+    let ui = move |event| on_event(crate::ExperienceEvent::Ui(event));
+    let action = move |name| ui(UiEvent::Action(name));
+    if let Some(modal) = runtime.active_modal(document, state) {
+        let Kind::Modal {
+            title, children, ..
+        } = &modal.kind
+        else {
+            unreachable!()
+        };
+        // Only the modal subtree is mounted while open. Background widgets cannot
+        // receive pointer/keyboard events or participate in focus traversal.
+        let content = Column::with_children(children.iter().map(|child| {
+            render_node(
+                child,
+                palette,
+                Some(state),
+                Some(&errors),
+                action,
+                Some(ui),
+                Some(runtime),
+                Some(on_event),
+            )
+        }))
+        .spacing(f32::from(modal.style.spacing));
+        let dialog = container(
+            Column::new()
+                .push(text(title).size(24))
+                .push(content)
+                .push(
+                    button("关闭弹窗 · Esc")
+                        .on_press(on_event(crate::ExperienceEvent::CloseModal))
+                        .style(move |_, status| button_style(palette, Variant::Secondary, status)),
+                )
+                .spacing(16),
+        )
+        .padding(24)
+        .width(560)
+        .style(move |_| panel_style(palette, &modal.style));
+        return Ok(container(dialog)
+            .center_x(iced::Fill)
+            .center_y(iced::Fill)
+            .style(|_| container::Style {
+                background: Some(Color::from_rgba(0.02, 0.03, 0.04, 0.92).into()),
+                ..Default::default()
+            })
+            .into());
+    }
+    Ok(render_node(
+        &document.root,
+        palette,
+        Some(state),
+        Some(&errors),
+        action,
+        Some(ui),
+        Some(runtime),
+        Some(on_event),
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
 fn render_node<'a, Message: Clone + 'a>(
     node: &'a Node,
     palette: Palette,
@@ -259,6 +332,8 @@ fn render_node<'a, Message: Clone + 'a>(
     errors: Option<&BTreeMap<String, String>>,
     on_action: impl Fn(String) -> Message + Copy + 'a,
     on_event: Option<impl Fn(UiEvent) -> Message + Copy + 'a>,
+    runtime: Option<&'a crate::Runtime>,
+    experience: Option<impl Fn(crate::ExperienceEvent) -> Message + Copy + 'a>,
 ) -> Element<'a, Message> {
     let length = |size| match size {
         Width::Shrink => Length::Shrink,
@@ -274,6 +349,165 @@ fn render_node<'a, Message: Clone + 'a>(
         Align::End => iced::Alignment::End,
     };
     let element: Element<'a, Message> = match &node.kind {
+        Kind::Image { asset, alt } | Kind::Svg { asset, alt } => {
+            match runtime.and_then(|r| r.assets.get(asset)) {
+                Some(crate::assets::Asset::Image(handle))
+                    if matches!(node.kind, Kind::Image { .. }) =>
+                {
+                    iced::widget::image(handle.clone())
+                        .width(width)
+                        .height(height)
+                        .content_fit(iced::ContentFit::Contain)
+                        .into()
+                }
+                Some(crate::assets::Asset::Svg(handle))
+                    if matches!(node.kind, Kind::Svg { .. }) =>
+                {
+                    iced::widget::svg(handle.clone())
+                        .width(width)
+                        .height(height)
+                        .into()
+                }
+                Some(crate::assets::Asset::Error(error)) => {
+                    text(format!("{alt} · 资源加载失败：{error}"))
+                        .color(palette.danger)
+                        .into()
+                }
+                _ => text(format!("{alt} · 资源未注册或类型错误：{asset}"))
+                    .color(palette.danger)
+                    .into(),
+            }
+        }
+        Kind::TextArea {
+            placeholder,
+            disabled,
+            ..
+        } => {
+            if let (Some(editor), Some(callback)) =
+                (runtime.and_then(|r| r.editors.get(&node.id)), experience)
+            {
+                let control_theme = palette.theme();
+                let control = iced::widget::text_editor(&editor.content)
+                    .id(node.id.clone())
+                    .placeholder(placeholder)
+                    .padding(12)
+                    .height(height)
+                    .size(f32::from(palette.body_size))
+                    .style(move |_, status| {
+                        let mut style = iced::widget::text_editor::default(&control_theme, status);
+                        style.border.radius = palette.radius.into();
+                        style
+                    });
+                if *disabled {
+                    control.into()
+                } else {
+                    control.on_action(move |action| callback(crate::ExperienceEvent::Edit { node_id: node.id.clone(), action }))
+                        .key_binding(move |key| {
+                            if key.modifiers.command() && matches!(&key.key, iced::keyboard::Key::Character(c) if c.as_str().eq_ignore_ascii_case("z")) {
+                                Some(iced::widget::text_editor::Binding::Custom(callback(if key.modifiers.shift() { crate::ExperienceEvent::Redo(node.id.clone()) } else { crate::ExperienceEvent::Undo(node.id.clone()) })))
+                            } else { iced::widget::text_editor::Binding::from_key_press(key) }
+                        }).into()
+                }
+            } else {
+                text("多行编辑需要 render_experience 与 Runtime::sync")
+                    .color(palette.danger)
+                    .into()
+            }
+        }
+        Kind::RadioGroup {
+            binding,
+            options,
+            disabled,
+        } => {
+            if let (Some(Value::Text(selected)), Some(callback)) =
+                (state.and_then(|s| s.get(binding)), on_event)
+            {
+                Column::with_children(options.iter().map(|option| {
+                    let theme = palette.theme();
+                    if *disabled {
+                        text(format!(
+                            "{} {option}",
+                            if option == selected { "●" } else { "○" }
+                        ))
+                        .color(palette.muted)
+                        .into()
+                    } else {
+                        iced::widget::radio(
+                            option,
+                            option.as_str(),
+                            Some(selected.as_str()),
+                            move |value| {
+                                callback(UiEvent::Change {
+                                    node_id: node.id.clone(),
+                                    value: Value::Text(value.into()),
+                                })
+                            },
+                        )
+                        .style(move |_, status| iced::widget::radio::default(&theme, status))
+                        .into()
+                    }
+                }))
+                .spacing(10)
+                .into()
+            } else {
+                text("单选组需要绑定").into()
+            }
+        }
+        Kind::Menu {
+            label,
+            labels,
+            actions,
+            disabled,
+        } => {
+            if *disabled {
+                button(text(label))
+                    .style(move |_, status| button_style(palette, Variant::Secondary, status))
+                    .into()
+            } else {
+                let theme = palette.theme();
+                let menu_theme = theme.clone();
+                iced::widget::pick_list(labels.as_slice(), None::<&String>, move |selected| {
+                    let index = labels
+                        .iter()
+                        .position(|label| *label == selected)
+                        .expect("menu option");
+                    on_action(actions[index].clone())
+                })
+                .placeholder(label)
+                .style(move |_, status| {
+                    let mut style = pick_list::default(&theme, status);
+                    style.border.radius = palette.radius.into();
+                    style
+                })
+                .menu_style(move |_| iced::widget::overlay::menu::default(&menu_theme))
+                .padding([10, 16])
+                .into()
+            }
+        }
+        Kind::Toast {
+            binding,
+            title,
+            value,
+        } => {
+            if state.and_then(|s| s.get(binding)) == Some(&Value::Bool(true)) {
+                let mut line = Row::new()
+                    .push(Column::new().push(text(title)).push(text(value)))
+                    .spacing(16);
+                if let Some(callback) = on_event {
+                    line = line.push(button("关闭").on_press(callback(UiEvent::Change {
+                        node_id: node.id.clone(),
+                        value: Value::Bool(false),
+                    })));
+                }
+                container(line)
+                    .padding(16)
+                    .style(move |_| panel_style(palette, &node.style))
+                    .into()
+            } else {
+                iced::widget::space().into()
+            }
+        }
+        Kind::Modal { .. } => iced::widget::space().into(),
         Kind::Tabs {
             binding,
             labels,
@@ -310,7 +544,7 @@ fn render_node<'a, Message: Clone + 'a>(
                     .spacing(f32::from(node.style.spacing));
                 if let Some(child) = children.iter().find(|child| child.id == *selected) {
                     content = content.push(render_node(
-                        child, palette, state, errors, on_action, on_event,
+                        child, palette, state, errors, on_action, on_event, runtime, experience,
                     ));
                 }
                 content.width(width).into()
@@ -346,7 +580,7 @@ fn render_node<'a, Message: Clone + 'a>(
                 if *open {
                     for child in children {
                         content = content.push(render_node(
-                            child, palette, state, errors, on_action, on_event,
+                            child, palette, state, errors, on_action, on_event, runtime, experience,
                         ));
                     }
                 }
@@ -360,7 +594,9 @@ fn render_node<'a, Message: Clone + 'a>(
         Kind::Tooltip { tip, children } => {
             if let Some(child) = children.first() {
                 iced::widget::tooltip(
-                    render_node(child, palette, state, errors, on_action, on_event),
+                    render_node(
+                        child, palette, state, errors, on_action, on_event, runtime, experience,
+                    ),
                     container(
                         text(tip)
                             .size(f32::from(palette.caption_size))
@@ -395,11 +631,11 @@ fn render_node<'a, Message: Clone + 'a>(
             .into()
         }
         Kind::Column { children } | Kind::Panel { children } => {
-            let column = Column::with_children(
-                children
-                    .iter()
-                    .map(|child| render_node(child, palette, state, errors, on_action, on_event)),
-            )
+            let column = Column::with_children(children.iter().map(|child| {
+                render_node(
+                    child, palette, state, errors, on_action, on_event, runtime, experience,
+                )
+            }))
             .spacing(f32::from(node.style.spacing))
             .align_x(align)
             .height(height)
@@ -415,11 +651,11 @@ fn render_node<'a, Message: Clone + 'a>(
             }
         }
         Kind::Row { children } => {
-            let row = Row::with_children(
-                children
-                    .iter()
-                    .map(|child| render_node(child, palette, state, errors, on_action, on_event)),
-            )
+            let row = Row::with_children(children.iter().map(|child| {
+                render_node(
+                    child, palette, state, errors, on_action, on_event, runtime, experience,
+                )
+            }))
             .spacing(f32::from(node.style.spacing))
             .align_y(align)
             .height(height)
@@ -496,6 +732,7 @@ fn render_node<'a, Message: Clone + 'a>(
             {
                 let invalid = errors.is_some_and(|errors| errors.contains_key(binding));
                 let widget = text_input(placeholder, value)
+                    .id(node.id.clone())
                     .size(f32::from(palette.body_size))
                     .padding([12, 16])
                     .width(width)

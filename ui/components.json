@@ -2,6 +2,28 @@
   "version": 1,
   "title": "Luma 组件展示",
   "root": {"id":"collection","type":"column","style":{"spacing":24,"width":"fill"},"children":[
+    {"id":"experience","type":"panel","style":{"width":"fill","spacing":16,"inset":24},"children":[
+      {"id":"experience.title","type":"text","value":"视觉资源与完整交互","style":{"role":"heading"}},
+      {"id":"media.row","type":"row","style":{"wrap":true},"children":[
+        {"id":"art.svg","type":"svg","asset":"orbit","alt":"轨道矢量插画","style":{"width":{"fixed":400},"height":{"fixed":150}}},
+        {"id":"art.image","type":"image","asset":"gradient","alt":"渐变位图","style":{"width":{"fixed":320},"height":{"fixed":150}}}
+      ]},
+      {"id":"art.failure","type":"image","asset":"broken","alt":"失败状态示例"},
+      {"id":"notes.label","type":"text","value":"多行编辑 · Ctrl+Z 撤销 / Ctrl+Shift+Z 重做"},
+      {"id":"notes.editor","type":"text_area","binding":"notes","placeholder":"写下你的想法","style":{"width":"fill","height":{"fixed":160}}},
+      {"id":"density.radio","type":"radio_group","binding":"density","options":["紧凑","舒适","宽松"]},
+      {"id":"command.menu","type":"menu","label":"项目菜单","labels":["创建项目","查看详情"],"actions":["create","details"]},
+      {"id":"experience.actions","type":"row","style":{"wrap":true},"children":[
+        {"id":"modal.launch","type":"button","label":"打开设置弹窗","action":"modal.open"},
+        {"id":"toast.launch","type":"button","label":"重新显示通知","action":"toast.show"}
+      ]},
+      {"id":"toast.message","type":"toast","binding":"toast_open","title":"资源已就绪","value":"图片只在注册时解码，渲染复用稳定句柄。通知可关闭。"},
+      {"id":"settings.modal","type":"modal","binding":"modal_open","title":"项目设置","focus":"modal.input","restore_focus":"name.input","style":{"surface":"raised"},"children":[
+        {"id":"modal.description","type":"text","value":"背景控件暂时卸载，避免穿透。Esc 关闭并恢复焦点。"},
+        {"id":"modal.input","type":"input","binding":"modal_name","placeholder":"项目名称"},
+        {"id":"modal.preview","type":"bound_text","binding":"modal_name"}
+      ]}
+    ]},
     {"id":"intro","type":"panel","style":{"inset":36,"padding":12,"spacing":18,"width":"fill","surface":"accent","shadow":"soft"},"children":[
       {"id":"edition","type":"badge","label":"LUMA / 原生设计系统"},
       {"id":"title","type":"text","value":"少一点喧嚣。\n多一些可能。","style":{"role":"heading"}},

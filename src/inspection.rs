@@ -48,6 +48,19 @@ fn visit(
     output: &mut Vec<NodeInfo>,
 ) {
     let (kind, binding, action, disabled, children): (_, _, _, _, &[Node]) = match &node.kind {
+        Kind::Image { .. } => ("image", None, None, false, &[]),
+        Kind::Svg { .. } => ("svg", None, None, false, &[]),
+        Kind::TextArea {
+            binding, disabled, ..
+        } => ("text_area", Some(binding), None, *disabled, &[]),
+        Kind::RadioGroup {
+            binding, disabled, ..
+        } => ("radio_group", Some(binding), None, *disabled, &[]),
+        Kind::Menu { disabled, .. } => ("menu", None, None, *disabled, &[]),
+        Kind::Toast { binding, .. } => ("toast", Some(binding), None, false, &[]),
+        Kind::Modal {
+            binding, children, ..
+        } => ("modal", Some(binding), None, false, children),
         Kind::Column { children } => ("column", None, None, false, children),
         Kind::Row { children } => ("row", None, None, false, children),
         Kind::Panel { children } => ("panel", None, None, false, children),
@@ -89,6 +102,13 @@ fn visit(
         Kind::Badge { .. } => ("badge", None, None, false, &[]),
         Kind::Divider => ("divider", None, None, false, &[]),
     };
+    let visible = visible
+        && match &node.kind {
+            Kind::Toast { binding, .. } | Kind::Modal { binding, .. } => {
+                state.get(binding) == Some(&Value::Bool(true))
+            }
+            _ => true,
+        };
     output.push(NodeInfo {
         id: node.id.clone(),
         kind,
@@ -105,7 +125,9 @@ fn visit(
                 Kind::Tabs { binding, .. } => {
                     state.get(binding) == Some(&Value::Text(child.id.clone()))
                 }
-                Kind::Disclosure { binding, .. } => state.get(binding) == Some(&Value::Bool(true)),
+                Kind::Modal { binding, .. } | Kind::Disclosure { binding, .. } => {
+                    state.get(binding) == Some(&Value::Bool(true))
+                }
                 _ => true,
             };
         visit(

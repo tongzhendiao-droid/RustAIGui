@@ -2,21 +2,25 @@
 use iced::widget::{button, column, container, row, scrollable, text};
 use iced::{Color, Element, Fill};
 use luma_native::{
-    Bindings, Palette, ReloadFile, ReloadStatus, UiEvent, Value, iced, render_bound,
+    Bindings, ExperienceEvent, Palette, ReloadFile, ReloadStatus, Runtime, UiEvent, Value, iced,
+    render_experience,
 };
 
 const SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/ui/components.json");
-const ACTIONS: [&str; 6] = [
+const ACTIONS: [&str; 8] = [
     "create",
     "details",
     "learn",
     "delete",
     "disabled",
     "form.submit",
+    "modal.open",
+    "toast.show",
 ];
 
 struct Catalogue {
     source: ReloadFile,
+    runtime: Runtime,
     reload_error: Option<String>,
     bindings: Bindings,
     light: bool,
@@ -40,7 +44,9 @@ enum Message {
     EditId(String),
     EditText(String),
     ResetPreview,
-    Ui(UiEvent),
+    Experience(ExperienceEvent),
+    Escape,
+    Tab(bool),
 }
 
 fn boot() -> Catalogue {
@@ -54,6 +60,14 @@ fn open_catalogue(
     path: impl AsRef<std::path::Path>,
 ) -> Result<Catalogue, luma_native::ReloadError> {
     let bindings = Bindings::new([
+        (
+            "notes".into(),
+            Value::Text("这是一个真正的多行编辑器。\n支持选择、滚动和撤销/重做。".into()),
+        ),
+        ("density".into(), Value::Text("舒适".into())),
+        ("toast_open".into(), Value::Bool(true)),
+        ("modal_open".into(), Value::Bool(false)),
+        ("modal_name".into(), Value::Text(String::new())),
         ("name".into(), Value::Text(String::new())),
         ("consent".into(), Value::Bool(false)),
         ("region".into(), Value::Text("欧洲".into())),
@@ -69,8 +83,22 @@ fn open_catalogue(
         ),
     ]);
     let source = ReloadFile::open(path, ACTIONS, &bindings)?;
+    let mut runtime = Runtime::default();
+    runtime
+        .sync(source.document(), &bindings)
+        .expect("validated runtime");
+    runtime
+        .assets
+        .svg("orbit", include_bytes!("../ui/assets/orbit.svg"))
+        .expect("valid bundled SVG");
+    runtime
+        .assets
+        .image("gradient", include_bytes!("../ui/assets/gradient.png"))
+        .expect("valid bundled PNG");
+    let _ = runtime.assets.image("broken", b"invalid image");
     Ok(Catalogue {
         source,
+        runtime,
         inspection: None,
         edit_id: "title".into(),
         edit_text: "局部修改。\n即刻呈现。".into(),
@@ -89,6 +117,9 @@ fn reload(state: &mut Catalogue, manual: bool) {
             let recovered = state.reload_error.take().is_some();
             if result == ReloadStatus::Reloaded {
                 state.status = "界面已重载，主题和输入保持不变。".into();
+                if let Err(error) = state.runtime.sync(state.source.document(), &state.bindings) {
+                    state.status = error;
+                }
                 refresh_inspection(state);
             } else if recovered {
                 state.status = "重载已恢复，当前界面与输入保持不变。".into();
@@ -123,30 +154,67 @@ fn refresh_inspection(state: &mut Catalogue) {
     }
 }
 
-fn update(state: &mut Catalogue, message: Message) {
+fn update(state: &mut Catalogue, message: Message) -> iced::Task<Message> {
     match message {
+        Message::Experience(ExperienceEvent::Ui(UiEvent::Action(action))) => {
+            if !state
+                .runtime
+                .allows_action(state.source.document(), &state.bindings, &action)
+            {
+                state.status = "已拒绝非活动区域操作".into();
+                return iced::Task::none();
+            }
+            if let Err(error) = handle_event(state, UiEvent::Action(action)) {
+                state.status = error;
+            }
+        }
+        Message::Experience(event) => {
+            if let Err(error) =
+                state
+                    .runtime
+                    .apply(state.source.document(), &mut state.bindings, event)
+            {
+                state.status = error;
+            }
+        }
+        Message::Escape => {
+            if let Err(error) = state.runtime.apply(
+                state.source.document(),
+                &mut state.bindings,
+                ExperienceEvent::CloseModal,
+            ) {
+                state.status = error;
+            }
+        }
+        Message::Tab(backward) => {
+            return if backward {
+                iced::widget::operation::focus_previous()
+            } else {
+                iced::widget::operation::focus_next()
+            };
+        }
         Message::Theme => state.light = !state.light,
         Message::Accent => state.violet = !state.violet,
         Message::Radius => state.rounded = !state.rounded,
-        Message::Ui(event) => {
-            if let Err(error) = handle_event(state, event) {
-                eprintln!("组件操作失败：{error}");
-                state.status =
-                    "操作未生效，请检查字段类型、范围或禁用状态；详细诊断见终端。".into();
-            }
-        }
         Message::Reload => reload(state, true),
         Message::Poll => {
             reload(state, false);
-            return;
+            return if let Some(id) = state
+                .runtime
+                .focus_transition(state.source.document(), &state.bindings)
+            {
+                iced::widget::operation::focus(id)
+            } else {
+                iced::Task::none()
+            };
         }
         Message::EditId(value) => {
             state.edit_id = value;
-            return;
+            return iced::Task::none();
         }
         Message::EditText(value) => {
             state.edit_text = value;
-            return;
+            return iced::Task::none();
         }
         Message::PreviewEdit => {
             let result = state
@@ -187,7 +255,18 @@ fn update(state: &mut Catalogue, message: Message) {
             };
         }
     }
+    if let Err(error) = state.runtime.sync(state.source.document(), &state.bindings) {
+        state.status = error;
+    }
     refresh_inspection(state);
+    if let Some(id) = state
+        .runtime
+        .focus_transition(state.source.document(), &state.bindings)
+    {
+        iced::widget::operation::focus(id)
+    } else {
+        iced::Task::none()
+    }
 }
 
 fn handle_event(state: &mut Catalogue, event: UiEvent) -> Result<(), String> {
@@ -209,7 +288,15 @@ fn handle_event(state: &mut Catalogue, event: UiEvent) -> Result<(), String> {
                 };
                 state.bindings.set("result", Value::Text(result.into()))?;
             }
+            if action == "modal.open" {
+                state.bindings.set("modal_open", Value::Bool(true))?;
+            }
+            if action == "toast.show" {
+                state.bindings.set("toast_open", Value::Bool(true))?;
+            }
             let label = match action.as_str() {
+                "modal.open" => "打开弹窗",
+                "toast.show" => "显示通知",
                 "create" => "创建项目",
                 "details" => "查看详情",
                 "learn" => "了解更多",
@@ -264,11 +351,12 @@ fn view(state: &Catalogue) -> Element<'_, Message> {
     ]
     .spacing(12)
     .align_y(iced::Alignment::Center);
-    let content = match render_bound(
+    let content = match render_experience(
         state.source.document(),
         &state.bindings,
+        &state.runtime,
         palette(state),
-        Message::Ui,
+        Message::Experience,
     ) {
         Ok(content) => content,
         Err(error) => {
@@ -278,6 +366,13 @@ fn view(state: &Catalogue) -> Element<'_, Message> {
                 .into()
         }
     };
+    if state
+        .runtime
+        .active_modal(state.source.document(), &state.bindings)
+        .is_some()
+    {
+        return content;
+    }
     let preview = scrollable(container(content).padding(16))
         .height(Fill)
         .width(Fill);
@@ -338,7 +433,21 @@ fn main() -> iced::Result {
         .default_font(iced::Font::with_name("Noto Sans CJK SC"))
         .title("Luma Component Gallery")
         .subscription(|_| {
-            iced::time::every(std::time::Duration::from_secs(1)).map(|_| Message::Poll)
+            iced::Subscription::batch([
+                iced::time::every(std::time::Duration::from_secs(1)).map(|_| Message::Poll),
+                iced::event::listen_with(|event, _, _| match event {
+                    iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                        key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                        ..
+                    }) => Some(Message::Escape),
+                    iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                        key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab),
+                        modifiers,
+                        ..
+                    }) => Some(Message::Tab(modifiers.shift())),
+                    _ => None,
+                }),
+            ])
         })
         .theme(|state: &Catalogue| palette(state).theme())
         .window_size((1200.0, 850.0))
@@ -349,17 +458,17 @@ fn main() -> iced::Result {
 fn text_editor_targets_only_requested_text_and_rejects_other_kinds() {
     let fixture = Fixture::new();
     let mut state = open_catalogue(&fixture.0).unwrap();
-    update(&mut state, Message::EditId("subtitle".into()));
-    update(&mut state, Message::EditText("自定义中文文案".into()));
-    update(&mut state, Message::PreviewEdit);
+    let _ = update(&mut state, Message::EditId("subtitle".into()));
+    let _ = update(&mut state, Message::EditText("自定义中文文案".into()));
+    let _ = update(&mut state, Message::PreviewEdit);
     assert!(
         matches!(&state.source.document().find_node("subtitle").unwrap().kind,
         luma_native::Kind::Text { value } if value == "自定义中文文案")
     );
     let before = state.source.document().clone();
     for id in ["missing", "collection"] {
-        update(&mut state, Message::EditId(id.into()));
-        update(&mut state, Message::PreviewEdit);
+        let _ = update(&mut state, Message::EditId(id.into()));
+        let _ = update(&mut state, Message::PreviewEdit);
         assert_eq!(state.source.document(), &before);
         assert!(state.status.starts_with("预览失败"));
     }
@@ -372,16 +481,16 @@ fn local_preview_survives_poll_and_resets_without_changing_bindings() {
     let original = state.source.document().clone();
     let bindings = state.bindings.clone();
     let disk = std::fs::read(&fixture.0).unwrap();
-    update(&mut state, Message::PreviewEdit);
+    let _ = update(&mut state, Message::PreviewEdit);
     assert_ne!(state.source.document(), &original);
-    update(&mut state, Message::Poll);
+    let _ = update(&mut state, Message::Poll);
     assert_ne!(state.source.document(), &original);
     assert_eq!(std::fs::read(&fixture.0).unwrap(), disk);
     fixture.write("invalid JSON");
-    update(&mut state, Message::ResetPreview);
+    let _ = update(&mut state, Message::ResetPreview);
     assert_ne!(state.source.document(), &original);
     fixture.write(std::str::from_utf8(&disk).unwrap());
-    update(&mut state, Message::ResetPreview);
+    let _ = update(&mut state, Message::ResetPreview);
     assert_eq!(state.source.document(), &original);
     assert_eq!(state.bindings, bindings);
 }
@@ -391,7 +500,7 @@ fn inspector_is_opt_in_and_updates_without_exposing_input() {
     let fixture = Fixture::new();
     let mut state = open_catalogue(&fixture.0).unwrap();
     assert!(state.inspection.is_none());
-    update(&mut state, Message::Inspect);
+    let _ = update(&mut state, Message::Inspect);
     assert!(state.inspection.as_ref().unwrap().contains("/root"));
     state
         .bindings
@@ -406,9 +515,9 @@ fn inspector_is_opt_in_and_updates_without_exposing_input() {
             .contains("private-input-sentinel")
     );
     let snapshot = state.inspection.clone();
-    update(&mut state, Message::Poll);
+    let _ = update(&mut state, Message::Poll);
     assert_eq!(state.inspection, snapshot);
-    update(&mut state, Message::Inspect);
+    let _ = update(&mut state, Message::Inspect);
     assert!(state.inspection.is_none());
 }
 
@@ -449,20 +558,20 @@ fn invalid_reload_preserves_document_and_controls() {
     state.light = true;
     let previous = state.source.document().clone();
     fixture.write("not JSON");
-    update(&mut state, Message::Poll);
+    let _ = update(&mut state, Message::Poll);
     assert!(state.reload_error.is_some());
     let error = state.reload_error.clone();
-    update(&mut state, Message::Poll);
+    let _ = update(&mut state, Message::Poll);
     assert_eq!(state.reload_error, error);
     assert_eq!(state.source.document(), &previous);
     let unknown = include_str!("../ui/components.json").replace("\"create\"", "\"unregistered\"");
     fixture.write(&unknown);
-    update(&mut state, Message::Poll);
+    let _ = update(&mut state, Message::Poll);
     assert!(state.reload_error.is_some());
     assert_eq!(state.source.document(), &previous);
     assert!(state.light);
     fixture.write(include_str!("../ui/components.json"));
-    update(&mut state, Message::Poll);
+    let _ = update(&mut state, Message::Poll);
     assert!(state.reload_error.is_none());
     assert!(state.status.contains("恢复"));
 }
@@ -528,14 +637,14 @@ fn form_events_and_reload_preserve_real_state() {
         source.replace("\"step\":5", "\"step\":10"),
     ] {
         fixture.write(&invalid);
-        update(&mut state, Message::Poll);
+        let _ = update(&mut state, Message::Poll);
         assert!(state.reload_error.is_some());
         assert_eq!(state.source.document(), &old_document);
         assert_eq!(state.bindings, before);
     }
     state.light = true;
     fixture.write(&source.replace("少一点喧嚣。", "焕然一新。"));
-    update(&mut state, Message::Poll);
+    let _ = update(&mut state, Message::Poll);
     assert!(state.reload_error.is_none());
     assert!(
         serde_json::to_string(state.source.document())
@@ -597,7 +706,7 @@ fn tabs_and_disclosure_preserve_values_and_scope_required_rules() {
     let before = state.bindings.clone();
     assert!(change(&mut state, "app.tabs", Value::Text("missing".into())).is_err());
     assert_eq!(state.bindings, before);
-    update(&mut state, Message::Reload);
+    let _ = update(&mut state, Message::Reload);
     assert_eq!(
         state.bindings.get("details_name"),
         Some(&Value::Text("保留内容".into()))
@@ -619,11 +728,14 @@ fn collection_and_live_controls_use_public_api() {
     let fixture = Fixture::new();
     let mut state = open_catalogue(&fixture.0).unwrap();
     assert!(state.source.document().inspect().contains("disabled"));
-    update(&mut state, Message::Theme);
-    update(&mut state, Message::Accent);
-    update(&mut state, Message::Radius);
+    let _ = update(&mut state, Message::Theme);
+    let _ = update(&mut state, Message::Accent);
+    let _ = update(&mut state, Message::Radius);
     assert!(state.light && state.violet && !state.rounded);
     assert_eq!(palette(&state).radius, 4.0);
-    update(&mut state, Message::Ui(UiEvent::Action("create".into())));
+    let _ = update(
+        &mut state,
+        Message::Experience(ExperienceEvent::Ui(UiEvent::Action("create".into()))),
+    );
     assert!(state.status.contains("创建项目"));
 }

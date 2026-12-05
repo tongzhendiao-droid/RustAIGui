@@ -3,6 +3,11 @@ use std::collections::BTreeSet;
 
 fn bindings() -> Bindings {
     Bindings::new([
+        ("notes".into(), Value::Text(String::new())),
+        ("density".into(), Value::Text("舒适".into())),
+        ("toast_open".into(), Value::Bool(true)),
+        ("modal_open".into(), Value::Bool(false)),
+        ("modal_name".into(), Value::Text(String::new())),
         ("name".into(), Value::Text(String::new())),
         ("consent".into(), Value::Bool(false)),
         ("region".into(), Value::Text("欧洲".into())),
@@ -26,6 +31,7 @@ fn catalogue_contains_every_public_component_kind() {
             | Kind::Panel { children }
             | Kind::Tabs { children, .. }
             | Kind::Disclosure { children, .. }
+            | Kind::Modal { children, .. }
             | Kind::Tooltip { children, .. } => {
                 for child in children {
                     visit(child, kinds);
@@ -34,11 +40,18 @@ fn catalogue_contains_every_public_component_kind() {
                     Kind::Column { .. } => "column",
                     Kind::Row { .. } => "row",
                     Kind::Tabs { .. } => "tabs",
+                    Kind::Modal { .. } => "modal",
                     Kind::Disclosure { .. } => "disclosure",
                     Kind::Tooltip { .. } => "tooltip",
                     _ => "panel",
                 }
             }
+            Kind::Image { .. } => "image",
+            Kind::Svg { .. } => "svg",
+            Kind::TextArea { .. } => "text_area",
+            Kind::RadioGroup { .. } => "radio_group",
+            Kind::Menu { .. } => "menu",
+            Kind::Toast { .. } => "toast",
             Kind::Notice { .. } => "notice",
             Kind::Text { .. } => "text",
             Kind::Button { .. } => "button",
@@ -60,6 +73,13 @@ fn catalogue_contains_every_public_component_kind() {
     assert_eq!(
         kinds,
         BTreeSet::from([
+            "image",
+            "svg",
+            "text_area",
+            "radio_group",
+            "menu",
+            "toast",
+            "modal",
             "tabs",
             "disclosure",
             "tooltip",
@@ -93,6 +113,8 @@ fn catalogue_renders_with_both_palettes() {
             "delete",
             "disabled",
             "form.submit",
+            "modal.open",
+            "toast.show",
         ])
         .unwrap();
     let state = bindings();

@@ -76,7 +76,14 @@ impl Bindings {
         let node = find_visible(&document.root, node_id, self)
             .ok_or_else(|| format!("unknown node {node_id:?}"))?;
         match &node.kind {
-            Kind::Tabs {
+            Kind::RadioGroup {
+                binding,
+                disabled: false,
+                ..
+            }
+            | Kind::Toast { binding, .. }
+            | Kind::Modal { binding, .. }
+            | Kind::Tabs {
                 binding,
                 disabled: false,
                 ..
@@ -137,13 +144,18 @@ fn children(node: &Node) -> &[Node] {
         | Kind::Panel { children }
         | Kind::Tabs { children, .. }
         | Kind::Disclosure { children, .. }
+        | Kind::Modal { children, .. }
         | Kind::Tooltip { children, .. } => children,
         _ => &[],
     }
 }
 fn visible_children<'a>(node: &'a Node, state: &Bindings) -> &'a [Node] {
     match &node.kind {
-        Kind::Disclosure { binding, .. } if state.get(binding) != Some(&Value::Bool(true)) => &[],
+        Kind::Modal { binding, .. } | Kind::Disclosure { binding, .. }
+            if state.get(binding) != Some(&Value::Bool(true)) =>
+        {
+            &[]
+        }
         Kind::Tabs {
             binding, children, ..
         } => {
@@ -161,7 +173,7 @@ fn visible_children<'a>(node: &'a Node, state: &Bindings) -> &'a [Node] {
     }
 }
 
-fn find_visible<'a>(node: &'a Node, id: &str, state: &Bindings) -> Option<&'a Node> {
+pub(crate) fn find_visible<'a>(node: &'a Node, id: &str, state: &Bindings) -> Option<&'a Node> {
     if node.id == id {
         Some(node)
     } else {
@@ -176,10 +188,14 @@ impl Document {
     pub fn validate_bindings(&self, state: &Bindings) -> Result<(), String> {
         fn visit(node: &Node, state: &Bindings) -> Result<(), String> {
             let reference = match &node.kind {
-                Kind::Input { binding, .. }
+                Kind::TextArea { binding, .. }
+                | Kind::RadioGroup { binding, .. }
+                | Kind::Input { binding, .. }
                 | Kind::Select { binding, .. }
                 | Kind::Tabs { binding, .. } => Some((binding, 0)),
-                Kind::Checkbox { binding, .. }
+                Kind::Toast { binding, .. }
+                | Kind::Modal { binding, .. }
+                | Kind::Checkbox { binding, .. }
                 | Kind::Toggle { binding, .. }
                 | Kind::Disclosure { binding, .. } => Some((binding, 1)),
                 Kind::Slider { binding, .. } => Some((binding, 2)),
@@ -239,6 +255,9 @@ impl Document {
             }
             if let Kind::Select {
                 binding, options, ..
+            }
+            | Kind::RadioGroup {
+                binding, options, ..
             } = &node.kind
                 && let Some(Value::Text(value)) = state.get(binding)
                 && !value.is_empty()
@@ -254,7 +273,30 @@ impl Document {
             }
             Ok(())
         }
-        visit(&self.root, state)
+        visit(&self.root, state)?;
+        let mut active = 0;
+        for node in crate::runtime::all_nodes(&self.root) {
+            if let Kind::Modal {
+                binding,
+                focus,
+                restore_focus,
+                ..
+            } = &node.kind
+                && state.get(binding) == Some(&Value::Bool(true))
+                && find_visible(&self.root, &node.id, state).is_some()
+            {
+                active += 1;
+                if find_visible(node, focus, state).is_none()
+                    || find_visible(&self.root, restore_focus, state).is_none()
+                {
+                    return Err(format!("modal {} focus targets must be visible", node.id));
+                }
+            }
+        }
+        if active > 1 {
+            return Err("only one visible modal may be open".into());
+        }
+        Ok(())
     }
 
     /// Required rules are declarative and non-mutating. Disabled and hidden fields skip rules.

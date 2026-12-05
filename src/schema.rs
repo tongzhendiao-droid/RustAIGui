@@ -153,6 +153,46 @@ pub enum Align {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Kind {
+    Image {
+        asset: String,
+        alt: String,
+    },
+    Svg {
+        asset: String,
+        alt: String,
+    },
+    TextArea {
+        binding: String,
+        #[serde(default)]
+        placeholder: String,
+        #[serde(default)]
+        disabled: bool,
+    },
+    RadioGroup {
+        binding: String,
+        options: Vec<String>,
+        #[serde(default)]
+        disabled: bool,
+    },
+    Menu {
+        label: String,
+        labels: Vec<String>,
+        actions: Vec<String>,
+        #[serde(default)]
+        disabled: bool,
+    },
+    Toast {
+        binding: String,
+        title: String,
+        value: String,
+    },
+    Modal {
+        binding: String,
+        title: String,
+        focus: String,
+        restore_focus: String,
+        children: Vec<Node>,
+    },
     /// Text binding selects a child ID; labels follow children order.
     Tabs {
         binding: String,
@@ -278,6 +318,58 @@ impl Document {
         document
             .root
             .validate(&value["root"], &mut HashSet::new())?;
+        for node in crate::runtime::all_nodes(&document.root) {
+            if let Kind::Modal {
+                focus,
+                restore_focus,
+                children,
+                ..
+            } = &node.kind
+            {
+                let focusable = |node: &&Node| {
+                    matches!(
+                        node.kind,
+                        Kind::Input {
+                            disabled: false,
+                            ..
+                        } | Kind::TextArea {
+                            disabled: false,
+                            ..
+                        }
+                    )
+                };
+                let inside: Vec<_> = children
+                    .iter()
+                    .flat_map(crate::runtime::all_nodes)
+                    .collect();
+                if !inside
+                    .iter()
+                    .any(|node| node.id == *focus && focusable(node))
+                {
+                    return Err(format!(
+                        "modal {} focus must target an enabled input inside dialog",
+                        node.id
+                    ));
+                }
+                if inside
+                    .iter()
+                    .any(|node| matches!(node.kind, Kind::Modal { .. }))
+                {
+                    return Err("nested modals are not supported".into());
+                }
+                let outside = crate::runtime::all_nodes(&document.root);
+                if !outside.iter().any(|node| {
+                    node.id == *restore_focus
+                        && focusable(node)
+                        && !inside.iter().any(|child| child.id == node.id)
+                }) {
+                    return Err(format!(
+                        "modal {} restore_focus must target an enabled input outside dialog",
+                        node.id
+                    ));
+                }
+            }
+        }
         Ok(document)
     }
 
@@ -313,6 +405,23 @@ impl Node {
             .validate_dimensions()
             .map_err(|error| format!("{error} on node {:?}", self.id))?;
         let fields: &[&str] = match &self.kind {
+            Kind::Image { .. } | Kind::Svg { .. } => &["id", "type", "style", "asset", "alt"],
+            Kind::TextArea { .. } => &["id", "type", "style", "binding", "placeholder", "disabled"],
+            Kind::RadioGroup { .. } => &["id", "type", "style", "binding", "options", "disabled"],
+            Kind::Menu { .. } => &[
+                "id", "type", "style", "label", "labels", "actions", "disabled",
+            ],
+            Kind::Toast { .. } => &["id", "type", "style", "binding", "title", "value"],
+            Kind::Modal { .. } => &[
+                "id",
+                "type",
+                "style",
+                "binding",
+                "title",
+                "focus",
+                "restore_focus",
+                "children",
+            ],
             Kind::Column { .. } | Kind::Row { .. } | Kind::Panel { .. } => {
                 &["id", "type", "style", "children"]
             }
@@ -364,7 +473,11 @@ impl Node {
             }
         }
         match &self.kind {
-            Kind::Tabs { binding, .. }
+            Kind::TextArea { binding, .. }
+            | Kind::RadioGroup { binding, .. }
+            | Kind::Toast { binding, .. }
+            | Kind::Modal { binding, .. }
+            | Kind::Tabs { binding, .. }
             | Kind::Disclosure { binding, .. }
             | Kind::Input { binding, .. }
             | Kind::Checkbox { binding, .. }
@@ -400,6 +513,7 @@ impl Node {
             | Kind::Panel { children }
             | Kind::Tabs { children, .. }
             | Kind::Disclosure { children, .. }
+            | Kind::Modal { children, .. }
             | Kind::Tooltip { children, .. } => {
                 for (index, child) in children.iter().enumerate() {
                     child.validate(&source["children"][index], ids)?;
@@ -443,7 +557,7 @@ impl Node {
             validate_slider_range(*min, *max, *step)
                 .map_err(|error| format!("{error} on node {:?}", self.id))?;
         }
-        if let Kind::Select { options, .. } = &self.kind {
+        if let Kind::Select { options, .. } | Kind::RadioGroup { options, .. } = &self.kind {
             let mut unique = HashSet::new();
             if options.is_empty()
                 || options
@@ -456,16 +570,65 @@ impl Node {
                 ));
             }
         }
+        match &self.kind {
+            Kind::Image { asset, alt } | Kind::Svg { asset, alt }
+                if asset.trim().is_empty() || alt.trim().is_empty() =>
+            {
+                return Err(format!("asset and alt required on {}", self.id));
+            }
+            Kind::Menu {
+                label,
+                labels,
+                actions,
+                ..
+            } if label.trim().is_empty()
+                || labels.is_empty()
+                || labels.len() != actions.len()
+                || labels.iter().collect::<HashSet<_>>().len() != labels.len()
+                || labels.iter().chain(actions).any(|s| s.trim().is_empty()) =>
+            {
+                return Err(format!("invalid menu on {}", self.id));
+            }
+            Kind::Toast { title, value, .. }
+                if title.trim().is_empty() || value.trim().is_empty() =>
+            {
+                return Err(format!("invalid toast on {}", self.id));
+            }
+            Kind::Modal {
+                title,
+                focus,
+                restore_focus,
+                children,
+                ..
+            } if title.trim().is_empty()
+                || focus.trim().is_empty()
+                || restore_focus.trim().is_empty()
+                || children.is_empty() =>
+            {
+                return Err(format!("invalid modal on {}", self.id));
+            }
+            _ => {}
+        }
         Ok(())
     }
 
     fn validate_actions(&self, actions: &HashSet<&str>) -> Result<(), String> {
         match &self.kind {
+            Kind::Menu {
+                actions: requested, ..
+            } => {
+                for action in requested {
+                    if !actions.contains(action.as_str()) {
+                        return Err(format!("unregistered action {action:?} on {}", self.id));
+                    }
+                }
+            }
             Kind::Column { children }
             | Kind::Row { children }
             | Kind::Panel { children }
             | Kind::Tabs { children, .. }
             | Kind::Disclosure { children, .. }
+            | Kind::Modal { children, .. }
             | Kind::Tooltip { children, .. } => {
                 for child in children {
                     child.validate_actions(actions)?;
@@ -484,6 +647,13 @@ impl Node {
 
     fn inspect_into(&self, depth: usize, output: &mut String) {
         let name = match &self.kind {
+            Kind::Image { .. } => "image",
+            Kind::Svg { .. } => "svg",
+            Kind::TextArea { .. } => "text_area",
+            Kind::RadioGroup { .. } => "radio_group",
+            Kind::Menu { .. } => "menu",
+            Kind::Toast { .. } => "toast",
+            Kind::Modal { .. } => "modal",
             Kind::Tabs { .. } => "tabs",
             Kind::Disclosure { .. } => "disclosure",
             Kind::Tooltip { .. } => "tooltip",
@@ -510,6 +680,7 @@ impl Node {
         | Kind::Panel { children }
         | Kind::Tabs { children, .. }
         | Kind::Disclosure { children, .. }
+        | Kind::Modal { children, .. }
         | Kind::Tooltip { children, .. } = &self.kind
         {
             for child in children {

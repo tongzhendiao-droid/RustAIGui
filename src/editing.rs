@@ -66,6 +66,7 @@ fn children(node: &Node) -> &[Node] {
         | Kind::Panel { children }
         | Kind::Tabs { children, .. }
         | Kind::Disclosure { children, .. }
+        | Kind::Modal { children, .. }
         | Kind::Tooltip { children, .. } => children,
         _ => &[],
     }
@@ -89,6 +90,7 @@ fn find_mut<'a>(node: &'a mut Node, id: &str) -> Option<&'a mut Node> {
         | Kind::Panel { children }
         | Kind::Tabs { children, .. }
         | Kind::Disclosure { children, .. }
+        | Kind::Modal { children, .. }
         | Kind::Tooltip { children, .. } => {
             children.iter_mut().find_map(|child| find_mut(child, id))
         }
