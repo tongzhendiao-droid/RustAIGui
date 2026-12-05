@@ -29,6 +29,10 @@ pub struct Style {
     pub width: Width,
     pub height: Width,
     pub align: Align,
+    pub surface: Surface,
+    pub radius: Option<u16>,
+    pub shadow: Elevation,
+    pub inset: u16,
 }
 
 // A derived Default would give spacing 0 rather than the protocol's 16.
@@ -42,8 +46,32 @@ impl Default for Style {
             width: Width::Shrink,
             height: Width::Shrink,
             align: Align::Start,
+            surface: Surface::Flat,
+            radius: None,
+            shadow: Elevation::Auto,
+            inset: 16,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Surface {
+    #[default]
+    Flat,
+    Raised,
+    Accent,
+}
+
+/// Panel shadow preset; Auto follows the surface treatment.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Elevation {
+    #[default]
+    Auto,
+    None,
+    Soft,
+    Strong,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -420,6 +448,10 @@ mod tests {
             width: Width::Shrink,
             height: Width::Shrink,
             align: Align::Start,
+            surface: Surface::Flat,
+            radius: None,
+            shadow: Elevation::Auto,
+            inset: 16,
         };
         assert_eq!(Style::default(), default);
         assert_eq!(Document::parse(VALID).unwrap().root.style, default);

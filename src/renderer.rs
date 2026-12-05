@@ -1,4 +1,7 @@
-use crate::{Align, Bindings, Document, Kind, Node, Role, UiEvent, Value, Variant, Width};
+use crate::{
+    Align, Bindings, Document, Elevation, Kind, Node, Role, Style, Surface, UiEvent, Value,
+    Variant, Width,
+};
 use iced::widget::{
     Column, Row, button, checkbox, container, pick_list, rule, text, text_input, toggler,
 };
@@ -64,6 +67,51 @@ impl Palette {
             danger: Color::from_rgb8(175, 42, 48),
             ..Self::default()
         }
+    }
+}
+
+fn panel_style(palette: Palette, style: &Style) -> container::Style {
+    let background = match style.surface {
+        Surface::Flat => palette.surface.into(),
+        Surface::Raised => mix(palette.surface, palette.body, 0.035).into(),
+        Surface::Accent => iced::Background::Gradient(
+            iced::gradient::Linear::new(iced::Radians(0.65))
+                .add_stop(0.0, mix(palette.surface, palette.accent, 0.18))
+                .add_stop(0.6, mix(palette.surface, palette.accent, 0.07))
+                .add_stop(1.0, palette.surface)
+                .into(),
+        ),
+    };
+    let elevation = match (style.shadow, style.surface) {
+        (Elevation::Auto, Surface::Flat) => Elevation::None,
+        (Elevation::Auto, _) => Elevation::Soft,
+        (explicit, _) => explicit,
+    };
+    let shadow = match elevation {
+        Elevation::Soft | Elevation::Strong => {
+            let strong = elevation == Elevation::Strong;
+            iced::Shadow {
+                color: Color::from_rgba(0.0, 0.0, 0.0, if strong { 0.20 } else { 0.10 }),
+                offset: iced::Vector::new(0.0, if strong { 8.0 } else { 3.0 }),
+                blur_radius: if strong { 24.0 } else { 12.0 },
+            }
+        }
+        _ => iced::Shadow::default(),
+    };
+    container::Style {
+        background: Some(background),
+        text_color: Some(palette.body),
+        border: Border {
+            color: if style.surface == Surface::Accent {
+                mix(palette.border, palette.accent, 0.35)
+            } else {
+                palette.border
+            },
+            width: 1.0,
+            radius: style.radius.map(f32::from).unwrap_or(palette.radius).into(),
+        },
+        shadow,
+        ..container::Style::default()
     }
 }
 
@@ -236,18 +284,9 @@ fn render_node<'a, Message: Clone + 'a>(
             .width(width);
             if matches!(&node.kind, Kind::Panel { .. }) {
                 container(column)
-                    .padding(16)
+                    .padding(node.style.inset)
                     .width(width)
-                    .style(move |_| container::Style {
-                        background: Some(palette.surface.into()),
-                        text_color: Some(palette.body),
-                        border: Border {
-                            color: palette.border,
-                            width: 1.0,
-                            radius: palette.radius.into(),
-                        },
-                        ..container::Style::default()
-                    })
+                    .style(move |_| panel_style(palette, &node.style))
                     .into()
             } else {
                 column.into()
@@ -514,6 +553,39 @@ mod tests {
     use super::*;
     use crate::Document;
     use std::cell::Cell;
+
+    #[test]
+    fn panel_surfaces_resolve_tokens_and_explicit_overrides() {
+        for palette in [Palette::default(), Palette::light()] {
+            let mut style = Style::default();
+            let flat = panel_style(palette, &style);
+            assert_eq!(flat.background, Some(palette.surface.into()));
+            assert_eq!(flat.shadow, iced::Shadow::default());
+            assert_eq!(flat.border.radius, palette.radius.into());
+            style.surface = Surface::Raised;
+            let raised = panel_style(palette, &style);
+            assert_ne!(raised.background, flat.background);
+            assert!(raised.shadow.blur_radius > 0.0);
+            style.surface = Surface::Accent;
+            let accent = panel_style(palette, &style);
+            let Some(iced::Background::Gradient(iced::Gradient::Linear(gradient))) =
+                accent.background
+            else {
+                panic!("accent must use a native gradient")
+            };
+            assert_eq!(gradient.stops.iter().flatten().count(), 3);
+            assert_eq!(
+                gradient.stops[0].unwrap().color,
+                mix(palette.surface, palette.accent, 0.18)
+            );
+            style.radius = Some(0);
+            style.shadow = Elevation::None;
+            assert_eq!(panel_style(palette, &style).border.radius, 0.0.into());
+            assert_eq!(panel_style(palette, &style).shadow, iced::Shadow::default());
+            style.shadow = Elevation::Strong;
+            assert!(panel_style(palette, &style).shadow.blur_radius > raised.shadow.blur_radius);
+        }
+    }
 
     #[test]
     fn input_states_follow_tokens_and_preserve_error_priority() {

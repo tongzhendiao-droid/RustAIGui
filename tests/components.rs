@@ -1,13 +1,84 @@
-use luma_native::{Document, Palette, iced, render};
+use luma_native::{Bindings, Document, Kind, Node, Palette, Value, iced, render, render_bound};
+use std::collections::BTreeSet;
+
+fn bindings() -> Bindings {
+    Bindings::new([
+        ("name".into(), Value::Text(String::new())),
+        ("consent".into(), Value::Bool(false)),
+        ("region".into(), Value::Text("Europe".into())),
+        ("sync".into(), Value::Bool(true)),
+        ("locked".into(), Value::Text("Read only".into())),
+        ("result".into(), Value::Text(String::new())),
+    ])
+}
+
+#[test]
+fn catalogue_contains_every_public_component_kind() {
+    fn visit(node: &Node, kinds: &mut BTreeSet<&'static str>) {
+        // Exhaustive matching forces this catalogue contract to be reviewed when Kind grows.
+        let name = match &node.kind {
+            Kind::Column { children } | Kind::Row { children } | Kind::Panel { children } => {
+                for child in children {
+                    visit(child, kinds);
+                }
+                match &node.kind {
+                    Kind::Column { .. } => "column",
+                    Kind::Row { .. } => "row",
+                    _ => "panel",
+                }
+            }
+            Kind::Text { .. } => "text",
+            Kind::Button { .. } => "button",
+            Kind::Badge { .. } => "badge",
+            Kind::Divider => "divider",
+            Kind::Input { .. } => "input",
+            Kind::Checkbox { .. } => "checkbox",
+            Kind::Select { .. } => "select",
+            Kind::Toggle { .. } => "toggle",
+            Kind::BoundText { .. } => "bound_text",
+            Kind::FieldError { .. } => "field_error",
+        };
+        kinds.insert(name);
+    }
+    let document = Document::parse(include_str!("../ui/components.json")).unwrap();
+    let mut kinds = BTreeSet::new();
+    visit(&document.root, &mut kinds);
+    assert_eq!(
+        kinds,
+        BTreeSet::from([
+            "column",
+            "row",
+            "panel",
+            "text",
+            "button",
+            "badge",
+            "divider",
+            "input",
+            "checkbox",
+            "select",
+            "toggle",
+            "bound_text",
+            "field_error",
+        ])
+    );
+}
 
 #[test]
 fn catalogue_renders_with_both_palettes() {
     let document = Document::parse(include_str!("../ui/components.json")).unwrap();
     document
-        .validate_actions(["create", "details", "learn", "delete", "disabled"])
+        .validate_actions([
+            "create",
+            "details",
+            "learn",
+            "delete",
+            "disabled",
+            "form.submit",
+        ])
         .unwrap();
+    let state = bindings();
     for palette in [Palette::default(), Palette::light()] {
-        let _: iced::Element<'_, String> = render(&document.root, palette, |action| action);
+        assert!(render_bound(&document, &state, palette, |event| event).is_ok());
     }
 }
 

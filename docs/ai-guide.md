@@ -58,6 +58,10 @@
 | width | shrink | shrink / fill / {"fixed":240}，节点宽度策略 |
 | height | shrink | shrink / fill / {"fixed":64}，节点高度策略 |
 | align | start | start / center / end，row 的垂直对齐，column/panel 的水平对齐 |
+| surface | flat | flat / raised / accent，仅 panel：平面 / 浮起 / 原生渐变强调 |
+| radius | null | null 跟随 Palette.radius；0–65535 整数覆盖 panel 圆角，0 为直角 |
+| shadow | auto | auto / none / soft / strong，仅 panel；auto 在 flat 无阴影，其他为 soft |
+| inset | 16 | 0–65535 整数，仅 panel 内部留白；padding 仍是外部留白 |
 
 默认文本尺寸：body/accent 17、heading 48、caption 13。宿主可通过 `Palette` 覆盖尺寸、正文、次级、强调色以及 surface、border、danger、radius。`Palette::default()` 为暗色，`Palette::light()` 为浅色；宿主还需同步选择 iced Theme 控制窗口等宿主控件。role 不改变按钮样式。按钮区分悬停、按下与禁用状态，disabled=true 不产生动作消息，但动作引用仍须注册校验。
 
@@ -75,21 +79,31 @@
 
 ## 修改与重新加载
 
-先解析候选文档，再校验动作；全部成功才替换当前文档。业务状态独立存储，不随替换清零。Studio 已实现此流程，但自动监听和通用 reload API 尚未提供。
+先解析候选文档，再校验动作；含绑定的文档还须对当前 Bindings 执行 validate_bindings，全部成功才替换当前文档。业务状态独立存储，不随替换清零。统一组件目录已实现完整流程，Studio 实现无绑定版本；自动监听和通用 reload API 尚未提供。
 
 修改时保留无关节点 ID；先局部修改 JSON，再运行结构检查与项目测试。`Document::inspect()` 输出声明树，不包含实际布局边界，也不能替代截图验收。
 
 ## 样式目录与调整
 
-运行 `cargo run --example components`，查看真实库组件。顶部可以切换深浅主题、强调色与圆角。编辑 `ui/components.json` 后点击 Reload JSON 调整间距、留白、宽度、文本角色和变体。无效修改保留旧界面，动作按钮只显示事件，不执行删除等业务操作。
+运行 `cargo run --example components`，在同一个面板查看全部现有 Kind：column、row、text、button、panel、badge、divider、input、checkbox、select、toggle、bound_text、field_error。顶部工具栏固定显示，可切换深浅主题、强调色与圆角；底部固定显示事件状态。
 
-`panel` 默认有 16 逻辑像素内部留白，style.padding 为其外层容器额外留白。row 不自动换行；窄窗口需要宿主调整布局，不要假设 width=fill 自动实现响应式。
+目录通过 render_bound 渲染，输入与勾选等事件由 Bindings::apply 处理，动态文本即时读取相同状态；Validate form 调用 field_errors，仅在内存展示提交结果。禁用输入、下拉、复选框、开关均有对照，不执行真实删除、保存或联网。编辑 `ui/components.json` 后点击 Reload JSON：结构、动作、绑定类型及选项约束全部检查通过才替换，失败保留旧文档与状态。新增绑定键需同时更新宿主初始化，不能只在 JSON 中引用不存在的键。
+
+`panel` 默认有 16 逻辑像素内部留白，可用 style.inset 调整，style.padding 为其外层容器额外留白。row 不自动换行；窄窗口需要宿主调整布局，不要假设 width=fill 自动实现响应式。
+
+### 面板视觉层级
+
+例如 `"style":{"surface":"accent","shadow":"soft","inset":32,"radius":24,"width":"fill"}`。这些字段只作用于 panel，不改变子控件主题，不根据 ID 选择样式。旧 JSON 默认仍为平面卡片。Rust 构造 Style 时建议 `..Style::default()`，完整结构体字面量需补新字段。
+
+accent 使用 iced 原生三段线性渐变，颜色由 surface/accent 混合生成，跟随主题及强调色，不接受任意 CSS 或图片背景。raised 使用轻微提亮的面色与投影；阴影预设软阴影偏移 3、模糊 12，强阴影偏移 8、模糊 24（逻辑像素）。shadow=none 可以显式关闭。阴影不占布局空间，滚动裁剪边界附近应留足 padding；不是背景模糊或玻璃效果。
+
+目录展示三个层级、渐变主面板与独立操作区。Corners 只影响未显式指定 radius 的面板。风格计算有测试，但不能替代屏幕上的对比度、裁剪和交互验收。
 
 ## 布局尺寸与选择控件
 
 运行 `cargo run --example preferences` 查看固定宽度标签、居中对齐行、右对齐操作区、下拉框与开关。布局由 `ui/preferences.json` 定义，宿主业务在独立 example 内。
 
-width/height 共用 Rust `Width` 枚举：`Shrink`、`Fill`、`Fixed(u16)`。固定尺寸是 0–65535 整数逻辑像素，受父布局约束，不代表突破父容器的强制尺寸。height 应用在外层容器以及行列布局；叶控件保持其内部默认排列。panel 固定内部留白仍计入布局。align 不改变叶控件内部文字对齐；只有交叉轴有空余空间时对齐效果才明显。fill 高度需要有限父高度，在垂直滚动区域不要依赖 fill。当前没有 min/max、百分比、自动换行或完整 CSS。
+width/height 共用 Rust `Width` 枚举：`Shrink`、`Fill`、`Fixed(u16)`。固定尺寸是 0–65535 整数逻辑像素，受父布局约束，不代表突破父容器的强制尺寸。height 应用在外层容器以及行列布局；叶控件保持其内部默认排列。panel 的 inset 内部留白仍计入布局。align 不改变叶控件内部文字对齐；只有交叉轴有空余空间时对齐效果才明显。fill 高度需要有限父高度，在垂直滚动区域不要依赖 fill。当前没有 min/max、百分比、自动换行或完整 CSS。
 
 select.options 必须非空，每项去除空白后非空，且按原始字符串精确去重。Text 值为空字符串表示未选择；非空值必须精确匹配 options。disabled 选择框目前渲染为不可点击的按钮式当前值（iced PickList 没有禁用 API），不会打开菜单；它仍须满足类型与选项校验。toggle 复用 Bool 规则。
 

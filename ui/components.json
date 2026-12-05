@@ -2,12 +2,29 @@
   "version": 1,
   "title": "Luma component collection",
   "root": {"id":"collection","type":"column","style":{"spacing":24,"width":"fill"},"children":[
-    {"id":"intro","type":"panel","style":{"padding":28,"spacing":12,"width":"fill"},"children":[
-      {"id":"edition","type":"badge","label":"COMPONENTS / 01"},
-      {"id":"title","type":"text","value":"Designed to compose.","style":{"role":"heading"}},
-      {"id":"subtitle","type":"text","value":"One native library. A shared visual language.","style":{"role":"caption"}}
+    {"id":"intro","type":"panel","style":{"inset":36,"padding":12,"spacing":18,"width":"fill","surface":"accent","shadow":"soft"},"children":[
+      {"id":"edition","type":"badge","label":"LUMA / SURFACE STUDIES"},
+      {"id":"title","type":"text","value":"Less noise.\nMore possibility.","style":{"role":"heading"}},
+      {"id":"subtitle","type":"text","value":"Native surfaces, deliberate spacing, one shared visual language.","style":{"role":"caption"}}
     ]},
-    {"id":"buttons","type":"panel","style":{"padding":24,"spacing":18,"width":"fill"},"children":[
+    {"id":"surfaces","type":"row","style":{"width":"fill","spacing":12},"children":[
+      {"id":"surface.flat","type":"panel","style":{"width":"fill","inset":24,"surface":"flat"},"children":[
+        {"id":"surface.flat.label","type":"text","value":"01 / FLAT","style":{"role":"caption"}},
+        {"id":"surface.flat.title","type":"text","value":"Quiet foundation"},
+        {"id":"surface.flat.body","type":"text","value":"A restrained surface for everyday content.","style":{"role":"caption"}}
+      ]},
+      {"id":"surface.raised","type":"panel","style":{"width":"fill","inset":24,"surface":"raised","shadow":"strong"},"children":[
+        {"id":"surface.raised.label","type":"text","value":"02 / RAISED","style":{"role":"caption"}},
+        {"id":"surface.raised.title","type":"text","value":"A little depth"},
+        {"id":"surface.raised.body","type":"text","value":"Lift important content, not every element.","style":{"role":"caption"}}
+      ]},
+      {"id":"surface.accent","type":"panel","style":{"width":"fill","inset":24,"surface":"accent","shadow":"none"},"children":[
+        {"id":"surface.accent.label","type":"text","value":"03 / ACCENT","style":{"role":"caption"}},
+        {"id":"surface.accent.title","type":"text","value":"Intentional emphasis"},
+        {"id":"surface.accent.body","type":"text","value":"A native gradient that follows your theme.","style":{"role":"caption"}}
+      ]}
+    ]},
+    {"id":"buttons","type":"panel","style":{"padding":12,"inset":24,"spacing":18,"width":"fill","surface":"raised"},"children":[
       {"id":"buttons.title","type":"text","value":"01 / Actions","style":{"role":"accent"}},
       {"id":"buttons.row","type":"row","style":{"spacing":12},"children":[
         {"id":"primary","type":"button","label":"Create project","action":"create"},
@@ -19,7 +36,7 @@
       {"id":"buttons.divider","type":"divider"},
       {"id":"buttons.hint","type":"text","value":"Hover, press and tab through the controls. Disabled actions stay inactive.","style":{"role":"caption"}}
     ]},
-    {"id":"labels","type":"panel","style":{"padding":24,"spacing":18,"width":"fill"},"children":[
+    {"id":"labels","type":"panel","style":{"padding":12,"inset":24,"spacing":18,"width":"fill","surface":"raised"},"children":[
       {"id":"labels.title","type":"text","value":"02 / Status & surfaces","style":{"role":"accent"}},
       {"id":"labels.row","type":"row","children":[
         {"id":"ready","type":"badge","label":"Ready"},
@@ -28,6 +45,34 @@
         {"id":"attention","type":"badge","label":"Needs attention","style":{"variant":"danger"}}
       ]},
       {"id":"labels.body","type":"text","value":"Panels, labels and separators share palette tokens.\nAdjust the theme, accent and corner radius above."}
+    ]},
+    {"id":"form","type":"panel","style":{"padding":12,"inset":28,"spacing":18,"width":"fill","surface":"raised"},"children":[
+      {"id":"form.title","type":"text","value":"03 / Live form","style":{"role":"accent"}},
+      {"id":"form.description","type":"text","value":"Every control below uses the public binding API. Theme changes and reloads preserve your values.","style":{"role":"caption"}},
+      {"id":"name.row","type":"row","style":{"width":"fill","align":"center"},"children":[
+        {"id":"name.label","type":"text","value":"Project name","style":{"width":{"fixed":160}}},
+        {"id":"name.input","type":"input","binding":"name","placeholder":"Try a project name","required":"Enter a project name.","style":{"width":"fill"}}
+      ]},
+      {"id":"name.error","type":"field_error","binding":"name"},
+      {"id":"name.preview.label","type":"text","value":"LIVE TEXT PREVIEW","style":{"role":"caption"}},
+      {"id":"name.preview","type":"bound_text","binding":"name","style":{"role":"accent"}},
+      {"id":"region.row","type":"row","style":{"width":"fill","height":{"fixed":64},"align":"center"},"children":[
+        {"id":"region.label","type":"text","value":"Region","style":{"width":{"fixed":160}}},
+        {"id":"region.select","type":"select","binding":"region","options":["Europe","Asia Pacific","Americas"],"placeholder":"Choose region","style":{"width":{"fixed":280}}}
+      ]},
+      {"id":"sync.toggle","type":"toggle","binding":"sync","label":"Enable background sync","style":{"width":"fill"}},
+      {"id":"consent.checkbox","type":"checkbox","binding":"consent","label":"I confirm these settings","required":"Confirm before submitting."},
+      {"id":"consent.error","type":"field_error","binding":"consent"},
+      {"id":"form.divider","type":"divider"},
+      {"id":"disabled.title","type":"text","value":"DISABLED STATES","style":{"role":"caption"}},
+      {"id":"locked.input","type":"input","binding":"locked","disabled":true,"style":{"width":"fill"}},
+      {"id":"locked.select","type":"select","binding":"region","options":["Europe","Asia Pacific","Americas"],"disabled":true,"style":{"width":{"fixed":280}}},
+      {"id":"locked.checkbox","type":"checkbox","binding":"consent","label":"Disabled checkbox (mirrors confirmation)","disabled":true},
+      {"id":"locked.toggle","type":"toggle","binding":"sync","label":"Disabled switch (mirrors sync)","disabled":true},
+      {"id":"form.actions","type":"column","style":{"width":"fill","align":"end"},"children":[
+        {"id":"form.submit","type":"button","label":"Validate form","action":"form.submit"}
+      ]},
+      {"id":"form.result","type":"bound_text","binding":"result","style":{"role":"caption"}}
     ]}
   ]}
 }

@@ -39,7 +39,11 @@ cargo run --bin luma-native -- --inspect
 cargo run --example components
 ```
 
-切换深浅主题、强调色与圆角，查看真实公共组件。修改 `ui/components.json` 后点击 Reload JSON 可以调整样式，不必重新编译。目录按钮只显示事件，不执行实际业务操作。
+这是所有现有组件的统一入口：行列布局、文本、按钮与禁用变体、三种层级面板、标签、分割线，以及输入框、复选框、下拉、开关、动态文本和错误提示均在同一个可滚动面板中。顶部主题/强调色/圆角/重载工具栏和底部事件状态固定显示。
+
+表单使用真实 `Bindings / UiEvent / render_bound`：输入同步预览，禁用控件镜像对应状态但不可修改，Validate form 检查必填规则并显示结果；不执行真实删除、保存或联网操作。修改 `ui/components.json` 后点击 Reload JSON，结构、动作和当前绑定全部校验成功才替换，失败保留原文档及输入状态。主题切换也不清空输入。
+
+面板通过 style.surface/radius/shadow/inset 调整，不依赖示例 ID。以下独立示例仍保留，作为最小 API 接入参考，无需逐个启动才能看全组件。
 
 ## 表单与状态绑定
 

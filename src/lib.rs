@@ -24,5 +24,5 @@ mod state;
 pub use actions::Actions;
 pub use iced;
 pub use renderer::{Palette, render, render_bound};
-pub use schema::{Align, Document, Kind, Node, Role, Style, Variant, Width};
+pub use schema::{Align, Document, Elevation, Kind, Node, Role, Style, Surface, Variant, Width};
 pub use state::{Bindings, UiEvent, Value};
