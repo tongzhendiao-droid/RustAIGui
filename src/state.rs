@@ -1,0 +1,218 @@
+use crate::{Document, Kind, Node};
+use std::collections::BTreeMap;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn set_preserves_type_and_value_on_failure() {
+        let mut state = Bindings::new([("enabled".into(), Value::Bool(false))]);
+        assert!(state.set("enabled", Value::Text("true".into())).is_err());
+        assert_eq!(state.get("enabled"), Some(&Value::Bool(false)));
+        state.set("enabled", Value::Bool(true)).unwrap();
+        assert_eq!(state.get("enabled"), Some(&Value::Bool(true)));
+        assert!(state.set("unknown", Value::Bool(false)).is_err());
+    }
+}
+
+/// Typed host-owned values. No implicit string/bool coercion is performed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Value {
+    Text(String),
+    Bool(bool),
+}
+
+/// Events describe intent; the host decides when to apply them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UiEvent {
+    Action(String),
+    Change { node_id: String, value: Value },
+}
+
+/// State is independent of the document and survives document replacement.
+/// ```
+/// use luma_native::{Bindings, Value};
+/// let mut state = Bindings::new([("name".into(), Value::Text(String::new()))]);
+/// state.set("name", Value::Text("Ada".into()))?;
+/// assert!(state.set("name", Value::Bool(true)).is_err());
+/// # Ok::<(), String>(())
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Bindings {
+    values: BTreeMap<String, Value>,
+}
+
+impl Bindings {
+    pub fn new(values: impl IntoIterator<Item = (String, Value)>) -> Self {
+        Self {
+            values: values.into_iter().collect(),
+        }
+    }
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        self.values.get(key)
+    }
+    /// Update an existing key without changing its type.
+    pub fn set(&mut self, key: &str, value: Value) -> Result<(), String> {
+        let previous = self
+            .values
+            .get_mut(key)
+            .ok_or_else(|| format!("missing binding {key:?}"))?;
+        if std::mem::discriminant(previous) != std::mem::discriminant(&value) {
+            return Err(format!("type mismatch for binding {key:?}"));
+        }
+        *previous = value;
+        Ok(())
+    }
+    /// Validate the whole document before mutating. Reject stale, disabled or non-input nodes.
+    pub fn apply(&mut self, document: &Document, event: &UiEvent) -> Result<(), String> {
+        document.validate_bindings(self)?;
+        let UiEvent::Change { node_id, value } = event else {
+            return Err("action events must be handled by the host".into());
+        };
+        let node =
+            find(&document.root, node_id).ok_or_else(|| format!("unknown node {node_id:?}"))?;
+        match &node.kind {
+            Kind::Input {
+                binding,
+                disabled: false,
+                ..
+            }
+            | Kind::Checkbox {
+                binding,
+                disabled: false,
+                ..
+            }
+            | Kind::Toggle {
+                binding,
+                disabled: false,
+                ..
+            }
+            | Kind::Select {
+                binding,
+                disabled: false,
+                ..
+            } => {
+                let mut candidate = self.clone();
+                candidate.set(binding, value.clone())?;
+                document.validate_bindings(&candidate)?;
+                *self = candidate;
+                Ok(())
+            }
+            _ => Err(format!("node {node_id:?} is not an enabled input")),
+        }
+    }
+}
+
+fn children(node: &Node) -> &[Node] {
+    match &node.kind {
+        Kind::Column { children } | Kind::Row { children } | Kind::Panel { children } => children,
+        _ => &[],
+    }
+}
+fn find<'a>(node: &'a Node, id: &str) -> Option<&'a Node> {
+    if node.id == id {
+        Some(node)
+    } else {
+        children(node).iter().find_map(|child| find(child, id))
+    }
+}
+
+impl Document {
+    /// Check every reference, including disabled fields. Errors identify node and binding.
+    pub fn validate_bindings(&self, state: &Bindings) -> Result<(), String> {
+        fn visit(node: &Node, state: &Bindings) -> Result<(), String> {
+            let reference = match &node.kind {
+                Kind::Input { binding, .. }
+                | Kind::Select { binding, .. }
+                | Kind::BoundText { binding } => Some((binding, Some(false))),
+                Kind::Checkbox { binding, .. } | Kind::Toggle { binding, .. } => {
+                    Some((binding, Some(true)))
+                }
+                Kind::FieldError { binding } => Some((binding, None)),
+                _ => None,
+            };
+            if let Some((binding, boolean)) = reference {
+                let value = state
+                    .get(binding)
+                    .ok_or_else(|| format!("missing binding {binding:?} on node {:?}", node.id))?;
+                if boolean.is_some_and(|expected| expected != matches!(value, Value::Bool(_))) {
+                    return Err(format!(
+                        "type mismatch for binding {binding:?} on node {:?}",
+                        node.id
+                    ));
+                }
+            }
+            if let Kind::Select {
+                binding, options, ..
+            } = &node.kind
+                && let Some(Value::Text(value)) = state.get(binding)
+                && !value.is_empty()
+                && !options.contains(value)
+            {
+                return Err(format!(
+                    "invalid selection for binding {binding:?} on node {:?}",
+                    node.id
+                ));
+            }
+            for child in children(node) {
+                visit(child, state)?;
+            }
+            Ok(())
+        }
+        visit(&self.root, state)
+    }
+
+    /// Required rules are declarative and non-mutating. Disabled fields skip rules.
+    /// The first failing rule for each binding wins, in document order.
+    pub fn field_errors(&self, state: &Bindings) -> Result<BTreeMap<String, String>, String> {
+        self.validate_bindings(state)?;
+        fn visit(node: &Node, state: &Bindings, errors: &mut BTreeMap<String, String>) {
+            let rule = match &node.kind {
+                Kind::Input {
+                    binding,
+                    required: Some(message),
+                    disabled: false,
+                    ..
+                }
+                | Kind::Checkbox {
+                    binding,
+                    required: Some(message),
+                    disabled: false,
+                    ..
+                }
+                | Kind::Select {
+                    binding,
+                    required: Some(message),
+                    disabled: false,
+                    ..
+                }
+                | Kind::Toggle {
+                    binding,
+                    required: Some(message),
+                    disabled: false,
+                    ..
+                } => Some((binding, message)),
+                _ => None,
+            };
+            if let Some((binding, message)) = rule {
+                let invalid = match state.get(binding) {
+                    Some(Value::Text(value)) => value.trim().is_empty(),
+                    Some(Value::Bool(value)) => !value,
+                    None => false, // references were checked above
+                };
+                if invalid {
+                    errors
+                        .entry(binding.clone())
+                        .or_insert_with(|| message.clone());
+                }
+            }
+            for child in children(node) {
+                visit(child, state, errors);
+            }
+        }
+        let mut errors = BTreeMap::new();
+        visit(&self.root, state, &mut errors);
+        Ok(errors)
+    }
+}

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "title": "A quieter kind of interface.",
+  "root": {
+    "id": "hero",
+    "type": "column",
+    "style": { "spacing": 26 },
+    "children": [
+      { "id": "eyebrow", "type": "text", "style": { "role": "accent" }, "value": "NATIVE BY DESIGN / 001" },
+      { "id": "headline", "type": "text", "style": { "role": "heading" }, "value": "Make room for\nsomething remarkable." },
+      { "id": "description", "type": "text", "value": "A native canvas for intelligent creation.\nStructured for agents. Crafted for people." },
+      { "id": "actions", "type": "row", "style": { "spacing": 12 }, "children": [
+        { "id": "create", "type": "button", "label": "Create something  +", "action": "increment" },
+        { "id": "reset", "type": "button", "label": "Reset", "action": "reset" }
+      ] }
+    ]
+  }
+}

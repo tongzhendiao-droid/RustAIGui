@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "title": "Luma component collection",
+  "root": {"id":"collection","type":"column","style":{"spacing":24,"width":"fill"},"children":[
+    {"id":"intro","type":"panel","style":{"padding":28,"spacing":12,"width":"fill"},"children":[
+      {"id":"edition","type":"badge","label":"COMPONENTS / 01"},
+      {"id":"title","type":"text","value":"Designed to compose.","style":{"role":"heading"}},
+      {"id":"subtitle","type":"text","value":"One native library. A shared visual language.","style":{"role":"caption"}}
+    ]},
+    {"id":"buttons","type":"panel","style":{"padding":24,"spacing":18,"width":"fill"},"children":[
+      {"id":"buttons.title","type":"text","value":"01 / Actions","style":{"role":"accent"}},
+      {"id":"buttons.row","type":"row","style":{"spacing":12},"children":[
+        {"id":"primary","type":"button","label":"Create project","action":"create"},
+        {"id":"secondary","type":"button","label":"View details","action":"details","style":{"variant":"secondary"}},
+        {"id":"ghost","type":"button","label":"Learn more","action":"learn","style":{"variant":"ghost"}},
+        {"id":"danger","type":"button","label":"Delete draft","action":"delete","style":{"variant":"danger"}},
+        {"id":"disabled","type":"button","label":"Unavailable","action":"disabled","disabled":true}
+      ]},
+      {"id":"buttons.divider","type":"divider"},
+      {"id":"buttons.hint","type":"text","value":"Hover, press and tab through the controls. Disabled actions stay inactive.","style":{"role":"caption"}}
+    ]},
+    {"id":"labels","type":"panel","style":{"padding":24,"spacing":18,"width":"fill"},"children":[
+      {"id":"labels.title","type":"text","value":"02 / Status & surfaces","style":{"role":"accent"}},
+      {"id":"labels.row","type":"row","children":[
+        {"id":"ready","type":"badge","label":"Ready"},
+        {"id":"draft","type":"badge","label":"Draft","style":{"variant":"secondary"}},
+        {"id":"minimal","type":"badge","label":"Minimal","style":{"variant":"ghost"}},
+        {"id":"attention","type":"badge","label":"Needs attention","style":{"variant":"danger"}}
+      ]},
+      {"id":"labels.body","type":"text","value":"Panels, labels and separators share palette tokens.\nAdjust the theme, accent and corner radius above."}
+    ]}
+  ]}
+}

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "title": "Workspace preferences",
+  "root": {"id":"preferences","type":"panel","style":{"width":"fill","spacing":20},"children":[
+    {"id":"heading","type":"text","value":"Make it yours.","style":{"role":"heading"}},
+    {"id":"intro","type":"text","value":"A reusable, bound native settings form.","style":{"role":"caption"}},
+    {"id":"region.row","type":"row","style":{"width":"fill","height":{"fixed":64},"align":"center"},"children":[
+      {"id":"region.label","type":"text","value":"Region","style":{"width":{"fixed":160}}},
+      {"id":"region.select","type":"select","binding":"region","options":["Asia Pacific","Europe","Americas"],"placeholder":"Choose a region","required":"Choose your region.","style":{"width":{"fixed":260}}}
+    ]},
+    {"id":"region.error","type":"field_error","binding":"region"},
+    {"id":"separator","type":"divider"},
+    {"id":"sync.toggle","type":"toggle","binding":"sync","label":"Enable background sync","style":{"width":"fill"}},
+    {"id":"locked.select","type":"select","binding":"plan","options":["Team"],"disabled":true,"style":{"width":{"fixed":260}}},
+    {"id":"preview","type":"bound_text","binding":"region","style":{"role":"accent"}},
+    {"id":"actions","type":"column","style":{"width":"fill","align":"end"},"children":[
+      {"id":"save","type":"button","label":"Save preferences","action":"preferences.save"}
+    ]},
+    {"id":"status","type":"bound_text","binding":"status","style":{"role":"caption"}}
+  ]}
+}

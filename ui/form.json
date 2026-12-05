@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "title": "Project settings",
+  "root": {"id":"settings","type":"panel","style":{"width":"fill","padding":24,"spacing":16},"children":[
+    {"id":"title","type":"text","value":"Project settings","style":{"role":"heading"}},
+    {"id":"name.label","type":"text","value":"Project name"},
+    {"id":"name.input","type":"input","binding":"name","placeholder":"Enter a project name","required":"A project name is required.","style":{"width":"fill"}},
+    {"id":"name.error","type":"field_error","binding":"name"},
+    {"id":"name.preview","type":"bound_text","binding":"name"},
+    {"id":"consent.input","type":"checkbox","binding":"consent","label":"I confirm these settings","required":"Confirm before saving."},
+    {"id":"consent.error","type":"field_error","binding":"consent"},
+    {"id":"save","type":"button","label":"Save settings","action":"settings.save"},
+    {"id":"status","type":"bound_text","binding":"status","style":{"role":"caption"}}
+  ]}
+}

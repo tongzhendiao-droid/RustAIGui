@@ -1,0 +1,28 @@
+//! AI-oriented declarative interfaces rendered with iced.
+//!
+//! Documents describe structure and appearance; the host owns business actions.
+//! ```
+//! use luma_native::{Document, Actions};
+//! let document = Document::parse(r#"{
+//!   "version":1,"title":"App",
+//!   "root":{"id":"save","type":"button","label":"Save","action":"save"}
+//! }"#)?;
+//! let mut actions = Actions::<bool>::new();
+//! actions.register("save", |saved| *saved = true)?;
+//! actions.validate(&document)?;
+//! let mut saved = false;
+//! actions.dispatch("save", &mut saved)?;
+//! assert!(saved);
+//! # Ok::<(), String>(())
+//! ```
+
+mod actions;
+mod renderer;
+pub mod schema;
+mod state;
+
+pub use actions::Actions;
+pub use iced;
+pub use renderer::{Palette, render, render_bound};
+pub use schema::{Align, Document, Kind, Node, Role, Style, Variant, Width};
+pub use state::{Bindings, UiEvent, Value};
