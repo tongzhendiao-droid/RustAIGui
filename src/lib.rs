@@ -18,6 +18,7 @@
 
 mod actions;
 mod assets;
+mod contract;
 mod data_view;
 mod editing;
 mod inspection;
@@ -29,6 +30,7 @@ mod state;
 
 pub use actions::Actions;
 pub use assets::Assets;
+pub use contract::{ParseDiagnostic, component_contract};
 pub use data_view::{DataColumn, DataEvent, DataRow, DataView};
 pub use iced;
 pub use inspection::NodeInfo;

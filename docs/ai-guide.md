@@ -190,6 +190,16 @@ select.options 必须非空，每项去除空白后非空，且按原始字符�
 
 `ReloadFile::replace_node(id, replacement, actions, &bindings)` 复用 Document 原子编辑，改变当前内存文档但不改磁盘和已接受文件内容缓存。文件未变化的 poll 校验并保留预览；文件发生变化且合法时，以新文件替换预览。`reset_preview(actions, &bindings)` 明确重新读取磁盘并放弃预览，读取或校验失败保留当前文档。两者均不修改绑定，也不自动保存。统一中文面板“节点检查”侧栏可直接体验。
 
+## 机器可读组件契约与结构诊断
+
+调用 `luma_native::component_contract()` 获取缓存的 JSON Schema Draft 2020-12 结构契约。`$defs/Node/oneOf` 覆盖全部25种节点；每种对象合并公共 id/type/style 和变体字段，并设置 additionalProperties=false，避免 flatten 导致公共字段被错误拒绝。required、字段类型与 serde 默认标记来自实际声明；Style 的每个 default 来自运行时序列化 `Style::default()`。枚举/整数范围自动生成，x-semantic-rules 补充跨字段及宿主校验限制。
+
+构建时利用依赖树已有 syn 解析 Rust 声明，不在 view 或输入时生成；新类型、不支持的 serde 标记应使构建失败而非默默导出错误。当前生成器面向本仓库声明子集，不是任意 Rust 类型的通用派生器。契约通过测试与实际解析器对照，但**Document::parse 是最终权威**：唯一 ID、非空白、slider 对齐、modal 焦点引用、绑定类型、动作权限和资源必须继续实际校验。不得把 schema 通过视为宿主能力已授权。
+
+`Document::parse_detailed(source)` 返回结构化 ParseDiagnostic：phase 为 syntax/structure/semantic，pointer 是规范化 JSON Pointer，node_id 是最近节点 ID。未知字段、类型错误、缺字段、枚举与数值边界可定位字段。语义错误目前定位文档根（空 pointer），保留原 parser 消息；不是源码行号，也不保证跨字段错误都有精确节点 ID。旧 parse 签名和行为不变。详细入口会额外遍历结构，不作为逐帧路径。
+
+统一中文面板点击“组件契约”查看；与节点检查互斥显示，不读取业务状态，不暴露输入值，首次打开才序列化一次。
+
 ## 机器可读节点检查
 
 调用 `document.inspect_nodes(&bindings)?` 返回可序列化的 `Vec<NodeInfo>`，按前序包含所有隐藏分支。字段为 id、kind、pointer、parent_id、visible、disabled、binding、action。pointer 是规范化文档中的 JSON Pointer（如 `/root/children/0`），不是源文件行号。visible 仅表示标签页/折叠区声明逻辑是否可见，不表示当前屏幕内、未裁剪或实际像素可见；disabled 仅表示节点本身，不递归传播。

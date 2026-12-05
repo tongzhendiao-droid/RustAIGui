@@ -28,6 +28,8 @@ struct Catalogue {
     rounded: bool,
     status: String,
     inspection: Option<String>,
+    contract: Option<String>,
+    show_contract: bool,
     edit_id: String,
     edit_text: String,
     data_table: luma_native::DataView,
@@ -45,6 +47,7 @@ enum Message {
     Reload,
     Poll,
     Inspect,
+    Contract,
     PreviewEdit,
     EditId(String),
     EditText(String),
@@ -150,6 +153,8 @@ fn open_catalogue(
         .expect("valid list"),
         runtime,
         inspection: None,
+        contract: None,
+        show_contract: false,
         edit_id: "title".into(),
         edit_text: "局部修改。\n即刻呈现。".into(),
         reload_error: None,
@@ -410,7 +415,19 @@ fn update(state: &mut Catalogue, message: Message) -> iced::Task<Message> {
                 Err(error) => format!("恢复失败，保留预览：{error}"),
             };
         }
+        Message::Contract => {
+            state.show_contract = !state.show_contract;
+            if state.show_contract {
+                state.inspection = None;
+                state.contract.get_or_insert_with(|| {
+                    serde_json::to_string_pretty(luma_native::component_contract())
+                        .expect("serializable contract")
+                });
+            }
+            return iced::Task::none();
+        }
         Message::Inspect => {
+            state.show_contract = false;
             state.inspection = if state.inspection.is_some() {
                 None
             } else {
@@ -511,6 +528,12 @@ fn view(state: &Catalogue) -> Element<'_, Message> {
             "节点检查"
         })
         .on_press(Message::Inspect),
+        button(if state.show_contract {
+            "关闭契约"
+        } else {
+            "组件契约"
+        })
+        .on_press(Message::Contract),
     ]
     .spacing(12)
     .align_y(iced::Alignment::Center);
@@ -538,7 +561,7 @@ fn view(state: &Catalogue) -> Element<'_, Message> {
     }
     let data_section = column![
         text("数据视图 / 固定行高虚拟化").size(24),
-        text("横向滚动保持表头对齐；点击列表后按↑↓选择，Tab/Escape退出键盘导航。").size(14),
+        text("下方表格刻意限制为 560px，内容宽 740px：拖动底部横向滚动条或 Shift+滚轮查看右侧状态列。").size(14),
         row![
             iced::widget::text_input("筛选单元格（点击应用）", &state.data_filter)
                 .on_input(Message::FilterData),
@@ -564,7 +587,9 @@ fn view(state: &Catalogue) -> Element<'_, Message> {
             state.data_table.visible_range().len(),
             state.data_table.selected_id().unwrap_or("无")
         )),
-        state.data_table.view(palette(state), Message::Table),
+        container(state.data_table.view(palette(state), Message::Table))
+            .width(Fill)
+            .max_width(560),
         text(format!(
             "列表 10,000 行 · 当前构建 {} 行 · 选中 {}",
             state.data_list.visible_range().len(),
@@ -579,7 +604,25 @@ fn view(state: &Catalogue) -> Element<'_, Message> {
     let preview = scrollable(container(column![content, data_section].spacing(28)).padding(16))
         .height(Fill)
         .width(Fill);
-    let workspace: Element<'_, Message> = if let Some(json) = &state.inspection {
+    let workspace: Element<'_, Message> = if state.show_contract {
+        row![
+            preview,
+            container(
+                column![
+                    text("AI 组件契约").size(20),
+                    text("结构由源码生成 · 语义以解析器为准").size(13),
+                    scrollable(text(state.contract.as_deref().unwrap_or("")).size(13)).height(Fill),
+                ]
+                .spacing(12)
+            )
+            .padding(16)
+            .width(440)
+            .height(Fill),
+        ]
+        .spacing(12)
+        .height(Fill)
+        .into()
+    } else if let Some(json) = &state.inspection {
         row![
             preview,
             container(
@@ -736,6 +779,31 @@ fn local_preview_survives_poll_and_resets_without_changing_bindings() {
     let _ = update(&mut state, Message::ResetPreview);
     assert_eq!(state.source.document(), &original);
     assert_eq!(state.bindings, bindings);
+}
+
+#[test]
+fn contract_panel_is_opt_in_cached_and_does_not_touch_bindings() {
+    let fixture = Fixture::new();
+    let mut state = open_catalogue(&fixture.0).unwrap();
+    let before = state.bindings.clone();
+    assert!(state.contract.is_none());
+    let _ = update(&mut state, Message::Contract);
+    assert!(state.show_contract);
+    let pointer = state.contract.as_ref().unwrap().as_ptr();
+    assert!(
+        state
+            .contract
+            .as_ref()
+            .unwrap()
+            .contains("x-component-kinds")
+    );
+    let _ = update(&mut state, Message::Contract);
+    assert!(!state.show_contract);
+    let _ = update(&mut state, Message::Contract);
+    assert_eq!(state.contract.as_ref().unwrap().as_ptr(), pointer);
+    let _ = update(&mut state, Message::Inspect);
+    assert!(!state.show_contract);
+    assert_eq!(state.bindings, before);
 }
 
 #[test]

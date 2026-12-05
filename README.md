@@ -119,6 +119,14 @@ cargo run --example edit_node
 
 统一中文面板底部已加入一万行列表与固定表头表格，支持横向/纵向滚动、稳定行 ID 选择、保留选择的数据更新、排序/筛选/空结果、点击后上下键导航与按 ID 定位。面板包含同一套交互控制，不另开示例。两者共用公共 `DataView`，数据由宿主持有，不进入每帧 JSON；仅构造可见行和 overscan。当前是固定行高、固定列宽的 Rust API，不是新增 JSON 节点。接口、限制和真实布局基准见 [docs/data-view.md](docs/data-view.md)。运行 `cargo run --release --example data_bench` 复测。
 
+## AI 机器可读组件契约
+
+统一中文面板顶部“组件契约”打开同一侧栏，查看全部25种节点的字段类型、required、默认值、枚举及数值边界。`component_contract()` 返回缓存的 JSON Schema（Draft 2020-12 结构子集）；结构由构建脚本直接读取 `src/schema.rs` 的 Rust/serde 声明生成，Style 默认值取真实 `Style::default()`，不再手抄一份字段表。新增不支持的类型/serde字段标记会使构建失败，需显式扩展生成器。
+
+`Document::parse_detailed` 保留原 parse API，并提供 `ParseDiagnostic { pointer, node_id, message, phase }`：结构错误定位字段 JSON Pointer；跨字段/全局语义错误当前保留原错误消息，pointer 为文档根（空字符串），不伪造精确源码位置。该接口多一次结构遍历，适合开发工具，不放每帧路径。
+
+契约不是业务校验器：全局 ID、跨字段尺寸、宿主绑定/权限/资源仍由 Document 与宿主检查；详情见 AI 指南。契约按进程生成一次，面板文本首次打开缓存，关闭/重开不重新序列化，渲染不读取源码。
+
 ## 机器可读节点检查
 
 同一侧栏还提供文本节点编辑器：填写目标 ID（如 title 或 subtitle）和新文案，点击“应用文本修改”；只允许静态 text 节点，未知 ID 或其他组件会被拒绝。通过公开 `ReloadFile::replace_node` 预览，不写文件、不清空输入；“恢复磁盘版本”可撤销内存预览。编辑框输入期间不执行文档克隆与检查快照重建，点击应用时才进行完整校验。未变化的轮询保留预览；磁盘出现新的合法内容时覆盖预览。恢复操作重新校验磁盘，失败保留当前界面。
