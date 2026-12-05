@@ -17,12 +17,17 @@
 //! ```
 
 mod actions;
+mod editing;
+mod inspection;
+mod reload;
 mod renderer;
 pub mod schema;
 mod state;
 
 pub use actions::Actions;
 pub use iced;
+pub use inspection::NodeInfo;
+pub use reload::{ReloadError, ReloadFile, ReloadStatus};
 pub use renderer::{Palette, render, render_bound};
 pub use schema::{Align, Document, Elevation, Kind, Node, Role, Style, Surface, Variant, Width};
 pub use state::{Bindings, UiEvent, Value};

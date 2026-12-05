@@ -66,15 +66,27 @@ impl Bindings {
         Ok(())
     }
     /// Validate the whole document before mutating. Reject stale, disabled or non-input nodes.
+    /// Only the changed value is cloned; failed validation restores its original allocation.
+    /// Validation still traverses the complete document before and after each change.
     pub fn apply(&mut self, document: &Document, event: &UiEvent) -> Result<(), String> {
         document.validate_bindings(self)?;
         let UiEvent::Change { node_id, value } = event else {
             return Err("action events must be handled by the host".into());
         };
-        let node =
-            find(&document.root, node_id).ok_or_else(|| format!("unknown node {node_id:?}"))?;
+        let node = find_visible(&document.root, node_id, self)
+            .ok_or_else(|| format!("unknown node {node_id:?}"))?;
         match &node.kind {
-            Kind::Input {
+            Kind::Tabs {
+                binding,
+                disabled: false,
+                ..
+            }
+            | Kind::Disclosure {
+                binding,
+                disabled: false,
+                ..
+            }
+            | Kind::Input {
                 binding,
                 disabled: false,
                 ..
@@ -99,10 +111,18 @@ impl Bindings {
                 disabled: false,
                 ..
             } => {
-                let mut candidate = self.clone();
-                candidate.set(binding, value.clone())?;
-                document.validate_bindings(&candidate)?;
-                *self = candidate;
+                let slot = self.values.get_mut(binding).expect("validated binding");
+                if std::mem::discriminant(slot) != std::mem::discriminant(value) {
+                    return Err(format!("type mismatch for binding {binding:?}"));
+                }
+                let previous = std::mem::replace(slot, value.clone());
+                if let Err(error) = document.validate_bindings(self) {
+                    *self
+                        .values
+                        .get_mut(binding)
+                        .expect("binding remains present") = previous;
+                    return Err(error);
+                }
                 Ok(())
             }
             _ => Err(format!("node {node_id:?} is not an enabled input")),
@@ -112,15 +132,42 @@ impl Bindings {
 
 fn children(node: &Node) -> &[Node] {
     match &node.kind {
-        Kind::Column { children } | Kind::Row { children } | Kind::Panel { children } => children,
+        Kind::Column { children }
+        | Kind::Row { children }
+        | Kind::Panel { children }
+        | Kind::Tabs { children, .. }
+        | Kind::Disclosure { children, .. }
+        | Kind::Tooltip { children, .. } => children,
         _ => &[],
     }
 }
-fn find<'a>(node: &'a Node, id: &str) -> Option<&'a Node> {
+fn visible_children<'a>(node: &'a Node, state: &Bindings) -> &'a [Node] {
+    match &node.kind {
+        Kind::Disclosure { binding, .. } if state.get(binding) != Some(&Value::Bool(true)) => &[],
+        Kind::Tabs {
+            binding, children, ..
+        } => {
+            if let Some(Value::Text(selected)) = state.get(binding) {
+                children
+                    .iter()
+                    .find(|child| child.id == *selected)
+                    .map(std::slice::from_ref)
+                    .unwrap_or(&[])
+            } else {
+                &[]
+            }
+        }
+        _ => children(node),
+    }
+}
+
+fn find_visible<'a>(node: &'a Node, id: &str, state: &Bindings) -> Option<&'a Node> {
     if node.id == id {
         Some(node)
     } else {
-        children(node).iter().find_map(|child| find(child, id))
+        visible_children(node, state)
+            .iter()
+            .find_map(|child| find_visible(child, id, state))
     }
 }
 
@@ -129,8 +176,12 @@ impl Document {
     pub fn validate_bindings(&self, state: &Bindings) -> Result<(), String> {
         fn visit(node: &Node, state: &Bindings) -> Result<(), String> {
             let reference = match &node.kind {
-                Kind::Input { binding, .. } | Kind::Select { binding, .. } => Some((binding, 0)),
-                Kind::Checkbox { binding, .. } | Kind::Toggle { binding, .. } => Some((binding, 1)),
+                Kind::Input { binding, .. }
+                | Kind::Select { binding, .. }
+                | Kind::Tabs { binding, .. } => Some((binding, 0)),
+                Kind::Checkbox { binding, .. }
+                | Kind::Toggle { binding, .. }
+                | Kind::Disclosure { binding, .. } => Some((binding, 1)),
                 Kind::Slider { binding, .. } => Some((binding, 2)),
                 Kind::BoundText { binding } => Some((binding, 3)),
                 Kind::FieldError { binding } => Some((binding, 4)),
@@ -153,6 +204,17 @@ impl Document {
                         node.id
                     ));
                 }
+            }
+            if let Kind::Tabs {
+                binding, children, ..
+            } = &node.kind
+                && let Some(Value::Text(selected)) = state.get(binding)
+                && !children.iter().any(|child| child.id == *selected)
+            {
+                return Err(format!(
+                    "invalid tab selection for binding {binding:?} on node {:?}",
+                    node.id
+                ));
             }
             if let Kind::Slider {
                 binding,
@@ -195,7 +257,8 @@ impl Document {
         visit(&self.root, state)
     }
 
-    /// Required rules are declarative and non-mutating. Disabled fields skip rules.
+    /// Required rules are declarative and non-mutating. Disabled and hidden fields skip rules.
+    /// All branches still require valid binding types and registered actions; hidden values persist.
     /// The first failing rule for each binding wins, in document order.
     pub fn field_errors(&self, state: &Bindings) -> Result<BTreeMap<String, String>, String> {
         self.validate_bindings(state)?;
@@ -239,7 +302,7 @@ impl Document {
                         .or_insert_with(|| message.clone());
                 }
             }
-            for child in children(node) {
+            for child in visible_children(node, state) {
                 visit(child, state, errors);
             }
         }

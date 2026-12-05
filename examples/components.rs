@@ -1,7 +1,9 @@
 //! Live style catalogue built entirely from public library components.
 use iced::widget::{button, column, container, row, scrollable, text};
 use iced::{Color, Element, Fill};
-use luma_native::{Bindings, Document, Palette, UiEvent, Value, iced, render_bound};
+use luma_native::{
+    Bindings, Palette, ReloadFile, ReloadStatus, UiEvent, Value, iced, render_bound,
+};
 
 const SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/ui/components.json");
 const ACTIONS: [&str; 6] = [
@@ -14,12 +16,16 @@ const ACTIONS: [&str; 6] = [
 ];
 
 struct Catalogue {
-    document: Document,
+    source: ReloadFile,
+    reload_error: Option<String>,
     bindings: Bindings,
     light: bool,
     violet: bool,
     rounded: bool,
     status: String,
+    inspection: Option<String>,
+    edit_id: String,
+    edit_text: String,
 }
 
 #[derive(Debug, Clone)]
@@ -28,23 +34,33 @@ enum Message {
     Accent,
     Radius,
     Reload,
+    Poll,
+    Inspect,
+    PreviewEdit,
+    EditId(String),
+    EditText(String),
+    ResetPreview,
     Ui(UiEvent),
 }
 
-fn parse(source: &str) -> Result<Document, String> {
-    let document = Document::parse(source)?;
-    document.validate_actions(ACTIONS)?;
-    Ok(document)
+fn boot() -> Catalogue {
+    open_catalogue(SOURCE).unwrap_or_else(|error| {
+        eprintln!("组件目录初始化失败：{error}");
+        std::process::exit(1);
+    })
 }
 
-fn boot() -> Catalogue {
-    let document =
-        parse(include_str!("../ui/components.json")).expect("valid component collection");
+fn open_catalogue(
+    path: impl AsRef<std::path::Path>,
+) -> Result<Catalogue, luma_native::ReloadError> {
     let bindings = Bindings::new([
         ("name".into(), Value::Text(String::new())),
         ("consent".into(), Value::Bool(false)),
         ("region".into(), Value::Text("欧洲".into())),
         ("sync".into(), Value::Bool(true)),
+        ("active_tab".into(), Value::Text("app.overview".into())),
+        ("details_open".into(), Value::Bool(false)),
+        ("details_name".into(), Value::Text(String::new())),
         ("volume".into(), Value::Number(50)),
         ("locked".into(), Value::Text("只读内容".into())),
         (
@@ -52,24 +68,59 @@ fn boot() -> Catalogue {
             Value::Text("填写必填项后试试提交。".into()),
         ),
     ]);
-    document
-        .validate_bindings(&bindings)
-        .expect("valid catalogue bindings");
-    Catalogue {
-        document,
+    let source = ReloadFile::open(path, ACTIONS, &bindings)?;
+    Ok(Catalogue {
+        source,
+        inspection: None,
+        edit_id: "title".into(),
+        edit_text: "局部修改。\n即刻呈现。".into(),
+        reload_error: None,
         bindings,
         light: false,
         violet: false,
         rounded: true,
-        status: "样式调整会作用于真实原生组件。".into(),
+        status: "每秒检查界面文件 · 输入保留在当前窗口".into(),
+    })
+}
+
+fn reload(state: &mut Catalogue, manual: bool) {
+    match state.source.poll(ACTIONS, &state.bindings) {
+        Ok(result) => {
+            let recovered = state.reload_error.take().is_some();
+            if result == ReloadStatus::Reloaded {
+                state.status = "界面已重载，主题和输入保持不变。".into();
+                refresh_inspection(state);
+            } else if recovered {
+                state.status = "重载已恢复，当前界面与输入保持不变。".into();
+            } else if manual {
+                state.status = "界面文件未变化，检查通过。".into();
+            }
+        }
+        Err(error) => {
+            let error = error.to_string();
+            if state.reload_error.as_ref() != Some(&error) {
+                eprintln!("界面重载失败：{error}");
+            }
+            state.reload_error = Some(error);
+        }
     }
 }
 
-fn replace_document(state: &mut Catalogue, source: &str) -> Result<(), String> {
-    let document = parse(source)?;
-    document.validate_bindings(&state.bindings)?;
-    state.document = document;
-    Ok(())
+fn refresh_inspection(state: &mut Catalogue) {
+    if state.inspection.is_some() {
+        state.inspection = Some(
+            match state
+                .source
+                .document()
+                .inspect_nodes(&state.bindings)
+                .and_then(|nodes| {
+                    serde_json::to_string_pretty(&nodes).map_err(|error| error.to_string())
+                }) {
+                Ok(json) => json,
+                Err(error) => format!("检查失败：{error}"),
+            },
+        );
+    }
 }
 
 fn update(state: &mut Catalogue, message: Message) {
@@ -84,25 +135,65 @@ fn update(state: &mut Catalogue, message: Message) {
                     "操作未生效，请检查字段类型、范围或禁用状态；详细诊断见终端。".into();
             }
         }
-        Message::Reload => match std::fs::read_to_string(SOURCE)
-            .map_err(|e| e.to_string())
-            .and_then(|source| replace_document(state, &source))
-        {
-            Ok(()) => {
-                state.status = "界面已重载，主题和输入保持不变。".into();
-            }
-            Err(error) => {
-                eprintln!("界面重载失败：{error}");
-                state.status = "重载失败，原界面和输入已保留；请在终端查看详细诊断。".into();
-            }
-        },
+        Message::Reload => reload(state, true),
+        Message::Poll => {
+            reload(state, false);
+            return;
+        }
+        Message::EditId(value) => {
+            state.edit_id = value;
+            return;
+        }
+        Message::EditText(value) => {
+            state.edit_text = value;
+            return;
+        }
+        Message::PreviewEdit => {
+            let result = state
+                .source
+                .document()
+                .find_node(&state.edit_id)
+                .cloned()
+                .ok_or_else(|| format!("找不到节点：{}", state.edit_id))
+                .and_then(|mut node| {
+                    let luma_native::Kind::Text { value } = &mut node.kind else {
+                        return Err("此编辑器仅支持静态 text 节点，其他组件保持不变".into());
+                    };
+                    *value = state.edit_text.clone();
+                    state
+                        .source
+                        .replace_node(&state.edit_id, node, ACTIONS, &state.bindings)
+                        .map_err(|error| error.to_string())
+                });
+            state.status = match result {
+                Ok(()) => "已按 ID 修改文本预览 · 未写入文件，文件变化将覆盖预览".into(),
+                Err(error) => format!("预览失败：{error}"),
+            };
+        }
+        Message::ResetPreview => {
+            state.status = match state.source.reset_preview(ACTIONS, &state.bindings) {
+                Ok(()) => {
+                    state.reload_error = None;
+                    "已恢复磁盘界面 · 输入保持不变".into()
+                }
+                Err(error) => format!("恢复失败，保留预览：{error}"),
+            };
+        }
+        Message::Inspect => {
+            state.inspection = if state.inspection.is_some() {
+                None
+            } else {
+                Some(String::new())
+            };
+        }
     }
+    refresh_inspection(state);
 }
 
 fn handle_event(state: &mut Catalogue, event: UiEvent) -> Result<(), String> {
     match event {
         UiEvent::Change { .. } => {
-            state.bindings.apply(&state.document, &event)?;
+            state.bindings.apply(state.source.document(), &event)?;
             state.status = "内容已更新 · 所有修改仅保留在当前窗口".into();
         }
         UiEvent::Action(action) => {
@@ -110,7 +201,7 @@ fn handle_event(state: &mut Catalogue, event: UiEvent) -> Result<(), String> {
                 return Err(format!("未知操作：{action:?}"));
             }
             if action == "form.submit" {
-                let errors = state.document.field_errors(&state.bindings)?;
+                let errors = state.source.document().field_errors(&state.bindings)?;
                 let result = if errors.is_empty() {
                     "表单校验通过 · 仅更新内存，未发送或保存。"
                 } else {
@@ -147,6 +238,7 @@ fn palette(state: &Catalogue) -> Palette {
         };
     }
     palette.radius = if state.rounded { 16.0 } else { 4.0 };
+    palette.caption_size = 14;
     palette
 }
 
@@ -163,11 +255,17 @@ fn view(state: &Catalogue) -> Element<'_, Message> {
         button("强调色").on_press(Message::Accent),
         button("圆角").on_press(Message::Radius),
         button("重载界面").on_press(Message::Reload),
+        button(if state.inspection.is_some() {
+            "关闭检查"
+        } else {
+            "节点检查"
+        })
+        .on_press(Message::Inspect),
     ]
     .spacing(12)
     .align_y(iced::Alignment::Center);
     let content = match render_bound(
-        &state.document,
+        state.source.document(),
         &state.bindings,
         palette(state),
         Message::Ui,
@@ -180,11 +278,52 @@ fn view(state: &Catalogue) -> Element<'_, Message> {
                 .into()
         }
     };
+    let preview = scrollable(container(content).padding(16))
+        .height(Fill)
+        .width(Fill);
+    let workspace: Element<'_, Message> = if let Some(json) = &state.inspection {
+        row![
+            preview,
+            container(
+                column![
+                    text("AI 节点检查").size(20),
+                    text("声明结构 · 不含输入值 · 非屏幕坐标").size(13),
+                    iced::widget::text_input("目标 text 节点 ID", &state.edit_id)
+                        .on_input(Message::EditId)
+                        .padding(10),
+                    iced::widget::text_input("替换文案", &state.edit_text)
+                        .on_input(Message::EditText)
+                        .padding(10),
+                    row![
+                        button("应用文本修改").on_press(Message::PreviewEdit),
+                        button("恢复磁盘版本").on_press(Message::ResetPreview),
+                    ]
+                    .spacing(8),
+                    text("按 ID 修改静态文本，仅预览、不写文件").size(13),
+                    scrollable(text(json).size(13)).height(Fill),
+                ]
+                .spacing(12)
+            )
+            .padding(16)
+            .width(380)
+            .height(Fill),
+        ]
+        .spacing(12)
+        .height(Fill)
+        .into()
+    } else {
+        preview.into()
+    };
     container(
         column![
             controls,
-            scrollable(column![container(content).padding(16),].spacing(24)).height(Fill),
-            text(&state.status).size(13),
+            workspace,
+            text(if state.reload_error.is_some() {
+                "重载失败，原界面和输入已保留；修正文件后自动恢复，详细诊断见终端。"
+            } else {
+                &state.status
+            })
+            .size(14),
         ]
         .spacing(16),
     )
@@ -197,28 +336,141 @@ fn view(state: &Catalogue) -> Element<'_, Message> {
 fn main() -> iced::Result {
     iced::application(boot, update, view)
         .default_font(iced::Font::with_name("Noto Sans CJK SC"))
-        .title("Luma — 原生组件展示")
+        .title("Luma Component Gallery")
+        .subscription(|_| {
+            iced::time::every(std::time::Duration::from_secs(1)).map(|_| Message::Poll)
+        })
         .theme(|state: &Catalogue| palette(state).theme())
         .window_size((1200.0, 850.0))
         .run()
 }
 
 #[test]
+fn text_editor_targets_only_requested_text_and_rejects_other_kinds() {
+    let fixture = Fixture::new();
+    let mut state = open_catalogue(&fixture.0).unwrap();
+    update(&mut state, Message::EditId("subtitle".into()));
+    update(&mut state, Message::EditText("自定义中文文案".into()));
+    update(&mut state, Message::PreviewEdit);
+    assert!(
+        matches!(&state.source.document().find_node("subtitle").unwrap().kind,
+        luma_native::Kind::Text { value } if value == "自定义中文文案")
+    );
+    let before = state.source.document().clone();
+    for id in ["missing", "collection"] {
+        update(&mut state, Message::EditId(id.into()));
+        update(&mut state, Message::PreviewEdit);
+        assert_eq!(state.source.document(), &before);
+        assert!(state.status.starts_with("预览失败"));
+    }
+}
+
+#[test]
+fn local_preview_survives_poll_and_resets_without_changing_bindings() {
+    let fixture = Fixture::new();
+    let mut state = open_catalogue(&fixture.0).unwrap();
+    let original = state.source.document().clone();
+    let bindings = state.bindings.clone();
+    let disk = std::fs::read(&fixture.0).unwrap();
+    update(&mut state, Message::PreviewEdit);
+    assert_ne!(state.source.document(), &original);
+    update(&mut state, Message::Poll);
+    assert_ne!(state.source.document(), &original);
+    assert_eq!(std::fs::read(&fixture.0).unwrap(), disk);
+    fixture.write("invalid JSON");
+    update(&mut state, Message::ResetPreview);
+    assert_ne!(state.source.document(), &original);
+    fixture.write(std::str::from_utf8(&disk).unwrap());
+    update(&mut state, Message::ResetPreview);
+    assert_eq!(state.source.document(), &original);
+    assert_eq!(state.bindings, bindings);
+}
+
+#[test]
+fn inspector_is_opt_in_and_updates_without_exposing_input() {
+    let fixture = Fixture::new();
+    let mut state = open_catalogue(&fixture.0).unwrap();
+    assert!(state.inspection.is_none());
+    update(&mut state, Message::Inspect);
+    assert!(state.inspection.as_ref().unwrap().contains("/root"));
+    state
+        .bindings
+        .set("name", Value::Text("private-input-sentinel".into()))
+        .unwrap();
+    refresh_inspection(&mut state);
+    assert!(
+        !state
+            .inspection
+            .as_ref()
+            .unwrap()
+            .contains("private-input-sentinel")
+    );
+    let snapshot = state.inspection.clone();
+    update(&mut state, Message::Poll);
+    assert_eq!(state.inspection, snapshot);
+    update(&mut state, Message::Inspect);
+    assert!(state.inspection.is_none());
+}
+
+#[cfg(test)]
+struct Fixture(std::path::PathBuf);
+
+#[cfg(test)]
+impl Fixture {
+    fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let directory =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/catalogue-tests");
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join(format!(
+            "{}-{}.json",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        std::fs::write(&path, include_str!("../ui/components.json")).unwrap();
+        Self(path)
+    }
+    fn write(&self, source: &str) {
+        std::fs::write(&self.0, source).unwrap();
+    }
+}
+
+#[cfg(test)]
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        std::fs::remove_file(&self.0).expect("remove test fixture");
+    }
+}
+
+#[test]
 fn invalid_reload_preserves_document_and_controls() {
-    let mut state = boot();
+    let fixture = Fixture::new();
+    let mut state = open_catalogue(&fixture.0).unwrap();
     state.light = true;
-    let previous = state.document.clone();
-    assert!(replace_document(&mut state, "not JSON").is_err());
-    assert_eq!(state.document, previous);
+    let previous = state.source.document().clone();
+    fixture.write("not JSON");
+    update(&mut state, Message::Poll);
+    assert!(state.reload_error.is_some());
+    let error = state.reload_error.clone();
+    update(&mut state, Message::Poll);
+    assert_eq!(state.reload_error, error);
+    assert_eq!(state.source.document(), &previous);
     let unknown = include_str!("../ui/components.json").replace("\"create\"", "\"unregistered\"");
-    assert!(replace_document(&mut state, &unknown).is_err());
-    assert_eq!(state.document, previous);
+    fixture.write(&unknown);
+    update(&mut state, Message::Poll);
+    assert!(state.reload_error.is_some());
+    assert_eq!(state.source.document(), &previous);
     assert!(state.light);
+    fixture.write(include_str!("../ui/components.json"));
+    update(&mut state, Message::Poll);
+    assert!(state.reload_error.is_none());
+    assert!(state.status.contains("恢复"));
 }
 
 #[test]
 fn form_events_and_reload_preserve_real_state() {
-    let mut state = boot();
+    let fixture = Fixture::new();
+    let mut state = open_catalogue(&fixture.0).unwrap();
     handle_event(&mut state, UiEvent::Action("form.submit".into())).unwrap();
     assert_eq!(
         state.bindings.get("result"),
@@ -268,28 +520,105 @@ fn form_events_and_reload_preserve_real_state() {
         assert_eq!(state.bindings, before);
     }
     let source = include_str!("../ui/components.json");
-    let old_document = state.document.clone();
+    let old_document = state.source.document().clone();
     for invalid in [
         source.replace("\"binding\":\"name\"", "\"binding\":\"missing\""),
         source.replace("\"binding\":\"consent\"", "\"binding\":\"name\""),
         source.replace("\"亚太\"", "\"Elsewhere\""),
         source.replace("\"step\":5", "\"step\":10"),
     ] {
-        assert!(replace_document(&mut state, &invalid).is_err());
-        assert_eq!(state.document, old_document);
+        fixture.write(&invalid);
+        update(&mut state, Message::Poll);
+        assert!(state.reload_error.is_some());
+        assert_eq!(state.source.document(), &old_document);
         assert_eq!(state.bindings, before);
     }
     state.light = true;
-    replace_document(&mut state, &source.replace("少一点喧嚣。", "焕然一新。")).unwrap();
+    fixture.write(&source.replace("少一点喧嚣。", "焕然一新。"));
+    update(&mut state, Message::Poll);
+    assert!(state.reload_error.is_none());
+    assert!(
+        serde_json::to_string(state.source.document())
+            .unwrap()
+            .contains("焕然一新")
+    );
     assert_eq!(state.bindings, before);
     assert!(state.light);
     assert!(handle_event(&mut state, UiEvent::Action("unknown".into())).is_err());
 }
 
 #[test]
+fn tabs_and_disclosure_preserve_values_and_scope_required_rules() {
+    let fixture = Fixture::new();
+    let mut state = open_catalogue(&fixture.0).unwrap();
+    let change = |state: &mut Catalogue, id: &str, value| {
+        handle_event(
+            state,
+            UiEvent::Change {
+                node_id: id.into(),
+                value,
+            },
+        )
+    };
+    assert!(
+        change(
+            &mut state,
+            "app.details.input",
+            Value::Text("隐藏输入".into())
+        )
+        .is_err()
+    );
+    change(&mut state, "app.tabs", Value::Text("app.advanced".into())).unwrap();
+    change(&mut state, "app.disclosure", Value::Bool(true)).unwrap();
+    assert!(
+        state
+            .source
+            .document()
+            .field_errors(&state.bindings)
+            .unwrap()
+            .contains_key("details_name")
+    );
+    change(
+        &mut state,
+        "app.details.input",
+        Value::Text("保留内容".into()),
+    )
+    .unwrap();
+    change(&mut state, "app.disclosure", Value::Bool(false)).unwrap();
+    assert!(
+        !state
+            .source
+            .document()
+            .field_errors(&state.bindings)
+            .unwrap()
+            .contains_key("details_name")
+    );
+    change(&mut state, "app.tabs", Value::Text("app.overview".into())).unwrap();
+    let before = state.bindings.clone();
+    assert!(change(&mut state, "app.tabs", Value::Text("missing".into())).is_err());
+    assert_eq!(state.bindings, before);
+    update(&mut state, Message::Reload);
+    assert_eq!(
+        state.bindings.get("details_name"),
+        Some(&Value::Text("保留内容".into()))
+    );
+}
+
+#[test]
+fn initial_load_failure_is_reported() {
+    let fixture = Fixture::new();
+    fixture.write("invalid");
+    assert!(matches!(
+        open_catalogue(&fixture.0),
+        Err(luma_native::ReloadError::Invalid { .. })
+    ));
+}
+
+#[test]
 fn collection_and_live_controls_use_public_api() {
-    let mut state = boot();
-    assert!(state.document.inspect().contains("disabled"));
+    let fixture = Fixture::new();
+    let mut state = open_catalogue(&fixture.0).unwrap();
+    assert!(state.source.document().inspect().contains("disabled"));
     update(&mut state, Message::Theme);
     update(&mut state, Message::Accent);
     update(&mut state, Message::Radius);

@@ -23,11 +23,18 @@ pub struct Node {
 #[serde(default, deny_unknown_fields)]
 pub struct Style {
     pub spacing: u16,
+    /// Native row wrapping; ignored by other node kinds.
+    pub wrap: bool,
     pub padding: u16,
     pub role: Role,
     pub variant: Variant,
     pub width: Width,
     pub height: Width,
+    /// Optional outer bounds in logical pixels; parent limits take precedence.
+    pub min_width: Option<u16>,
+    pub max_width: Option<u16>,
+    pub min_height: Option<u16>,
+    pub max_height: Option<u16>,
     pub align: Align,
     pub surface: Surface,
     pub radius: Option<u16>,
@@ -40,17 +47,46 @@ impl Default for Style {
     fn default() -> Self {
         Self {
             spacing: 16,
+            wrap: false,
             padding: 0,
             role: Role::Body,
             variant: Variant::Primary,
             width: Width::Shrink,
             height: Width::Shrink,
+            min_width: None,
+            max_width: None,
+            min_height: None,
+            max_height: None,
             align: Align::Start,
             surface: Surface::Flat,
             radius: None,
             shadow: Elevation::Auto,
             inset: 16,
         }
+    }
+}
+
+impl Style {
+    fn validate_dimensions(&self) -> Result<(), String> {
+        for (axis, length, min, max) in [
+            ("width", self.width, self.min_width, self.max_width),
+            ("height", self.height, self.min_height, self.max_height),
+        ] {
+            if matches!(length, Width::FillPortion(0)) {
+                return Err(format!("{axis} fill_portion must be positive"));
+            }
+            if let (Some(min), Some(max)) = (min, max)
+                && min > max
+            {
+                return Err(format!("min_{axis} must not exceed max_{axis}"));
+            }
+            if let Width::Fixed(value) = length
+                && (min.is_some_and(|min| value < min) || max.is_some_and(|max| value > max))
+            {
+                return Err(format!("fixed {axis} must be within its min/max bounds"));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -101,6 +137,8 @@ pub enum Width {
     Shrink,
     Fill,
     Fixed(u16),
+    /// Positive relative share of remaining space along the parent axis.
+    FillPortion(u16),
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,6 +153,32 @@ pub enum Align {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Kind {
+    /// Text binding selects a child ID; labels follow children order.
+    Tabs {
+        binding: String,
+        labels: Vec<String>,
+        children: Vec<Node>,
+        #[serde(default)]
+        disabled: bool,
+    },
+    /// Bool binding controls expansion; hidden children retain their state.
+    Disclosure {
+        binding: String,
+        label: String,
+        children: Vec<Node>,
+        #[serde(default)]
+        disabled: bool,
+    },
+    /// Exactly one child, with a descriptive hover tooltip above it.
+    Tooltip {
+        tip: String,
+        children: Vec<Node>,
+    },
+    /// Persistent inline notice, not an operating-system notification.
+    Notice {
+        title: String,
+        value: String,
+    },
     Column {
         children: Vec<Node>,
     },
@@ -245,10 +309,21 @@ impl Node {
         if !ids.insert(self.id.clone()) {
             return Err(format!("duplicate node ID {:?}", self.id));
         }
+        self.style
+            .validate_dimensions()
+            .map_err(|error| format!("{error} on node {:?}", self.id))?;
         let fields: &[&str] = match &self.kind {
             Kind::Column { .. } | Kind::Row { .. } | Kind::Panel { .. } => {
                 &["id", "type", "style", "children"]
             }
+            Kind::Tabs { .. } => &[
+                "id", "type", "style", "binding", "labels", "children", "disabled",
+            ],
+            Kind::Disclosure { .. } => &[
+                "id", "type", "style", "binding", "label", "children", "disabled",
+            ],
+            Kind::Tooltip { .. } => &["id", "type", "style", "tip", "children"],
+            Kind::Notice { .. } => &["id", "type", "style", "title", "value"],
             Kind::Text { .. } => &["id", "type", "style", "value"],
             Kind::Button { .. } => &["id", "type", "style", "label", "action", "disabled"],
             Kind::Badge { .. } => &["id", "type", "style", "label"],
@@ -289,7 +364,9 @@ impl Node {
             }
         }
         match &self.kind {
-            Kind::Input { binding, .. }
+            Kind::Tabs { binding, .. }
+            | Kind::Disclosure { binding, .. }
+            | Kind::Input { binding, .. }
             | Kind::Checkbox { binding, .. }
             | Kind::Select { binding, .. }
             | Kind::Toggle { binding, .. }
@@ -318,13 +395,47 @@ impl Node {
             } if message.trim().is_empty() => {
                 return Err(format!("empty required message on node {:?}", self.id));
             }
-            Kind::Column { children } | Kind::Row { children } | Kind::Panel { children } => {
+            Kind::Column { children }
+            | Kind::Row { children }
+            | Kind::Panel { children }
+            | Kind::Tabs { children, .. }
+            | Kind::Disclosure { children, .. }
+            | Kind::Tooltip { children, .. } => {
                 for (index, child) in children.iter().enumerate() {
                     child.validate(&source["children"][index], ids)?;
                 }
             }
             Kind::Button { action, .. } if action.trim().is_empty() => {
                 return Err(format!("invalid action {action:?} on node {:?}", self.id));
+            }
+            _ => {}
+        }
+        match &self.kind {
+            Kind::Tabs {
+                labels, children, ..
+            } if children.is_empty()
+                || labels.len() != children.len()
+                || labels.iter().any(|label| label.trim().is_empty()) =>
+            {
+                return Err(format!(
+                    "tabs require nonempty children and one nonempty label per child on node {:?}",
+                    self.id
+                ));
+            }
+            Kind::Tooltip { tip, children } if tip.trim().is_empty() || children.len() != 1 => {
+                return Err(format!(
+                    "tooltip requires a nonempty tip and exactly one child on node {:?}",
+                    self.id
+                ));
+            }
+            Kind::Disclosure { label, .. } if label.trim().is_empty() => {
+                return Err(format!("empty disclosure label on node {:?}", self.id));
+            }
+            Kind::Notice { title, value } if title.trim().is_empty() || value.trim().is_empty() => {
+                return Err(format!(
+                    "notice requires title and value on node {:?}",
+                    self.id
+                ));
             }
             _ => {}
         }
@@ -350,7 +461,12 @@ impl Node {
 
     fn validate_actions(&self, actions: &HashSet<&str>) -> Result<(), String> {
         match &self.kind {
-            Kind::Column { children } | Kind::Row { children } | Kind::Panel { children } => {
+            Kind::Column { children }
+            | Kind::Row { children }
+            | Kind::Panel { children }
+            | Kind::Tabs { children, .. }
+            | Kind::Disclosure { children, .. }
+            | Kind::Tooltip { children, .. } => {
                 for child in children {
                     child.validate_actions(actions)?;
                 }
@@ -368,6 +484,10 @@ impl Node {
 
     fn inspect_into(&self, depth: usize, output: &mut String) {
         let name = match &self.kind {
+            Kind::Tabs { .. } => "tabs",
+            Kind::Disclosure { .. } => "disclosure",
+            Kind::Tooltip { .. } => "tooltip",
+            Kind::Notice { .. } => "notice",
             Kind::Column { .. } => "column",
             Kind::Row { .. } => "row",
             Kind::Text { .. } => "text",
@@ -385,8 +505,12 @@ impl Node {
         };
         // Debug formatting keeps IDs containing newlines on a single tree line.
         let _ = writeln!(output, "{}{} id={:?}", "  ".repeat(depth), name, self.id);
-        if let Kind::Column { children } | Kind::Row { children } | Kind::Panel { children } =
-            &self.kind
+        if let Kind::Column { children }
+        | Kind::Row { children }
+        | Kind::Panel { children }
+        | Kind::Tabs { children, .. }
+        | Kind::Disclosure { children, .. }
+        | Kind::Tooltip { children, .. } = &self.kind
         {
             for child in children {
                 child.inspect_into(depth + 1, output);
@@ -467,11 +591,16 @@ mod tests {
     fn style_defaults_and_partial_overrides() {
         let default = Style {
             spacing: 16,
+            wrap: false,
             padding: 0,
             role: Role::Body,
             variant: Variant::Primary,
             width: Width::Shrink,
             height: Width::Shrink,
+            min_width: None,
+            max_width: None,
+            min_height: None,
+            max_height: None,
             align: Align::Start,
             surface: Surface::Flat,
             radius: None,

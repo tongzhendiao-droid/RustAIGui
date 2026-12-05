@@ -26,7 +26,7 @@
     ]},
     {"id":"buttons","type":"panel","style":{"padding":12,"inset":24,"spacing":18,"width":"fill","surface":"raised"},"children":[
       {"id":"buttons.title","type":"text","value":"01 / 操作按钮","style":{"role":"accent"}},
-      {"id":"buttons.row","type":"row","style":{"spacing":12},"children":[
+      {"id":"buttons.row","type":"row","style":{"spacing":12,"width":"fill","wrap":true},"children":[
         {"id":"primary","type":"button","label":"创建项目","action":"create"},
         {"id":"secondary","type":"button","label":"查看详情","action":"details","style":{"variant":"secondary"}},
         {"id":"ghost","type":"button","label":"了解更多","action":"learn","style":{"variant":"ghost"}},
@@ -38,7 +38,7 @@
     ]},
     {"id":"labels","type":"panel","style":{"padding":12,"inset":24,"spacing":18,"width":"fill","surface":"raised"},"children":[
       {"id":"labels.title","type":"text","value":"02 / 状态与层次","style":{"role":"accent"}},
-      {"id":"labels.row","type":"row","children":[
+      {"id":"labels.row","type":"row","style":{"width":"fill","wrap":true},"children":[
         {"id":"ready","type":"badge","label":"就绪"},
         {"id":"draft","type":"badge","label":"草稿","style":{"variant":"secondary"}},
         {"id":"minimal","type":"badge","label":"简洁","style":{"variant":"ghost"}},
@@ -46,8 +46,60 @@
       ]},
       {"id":"labels.body","type":"text","value":"卡片、标签与分割线共用主题变量。\n通过顶部工具栏调整主题、强调色和圆角。"}
     ]},
-    {"id":"form","type":"panel","style":{"padding":12,"inset":28,"spacing":18,"width":"fill","surface":"raised"},"children":[
-      {"id":"form.title","type":"text","value":"03 / 交互表单","style":{"role":"accent"}},
+    {"id":"applications","type":"panel","style":{"padding":12,"inset":24,"spacing":16,"width":"fill","surface":"raised"},"children":[
+      {"id":"applications.title","type":"text","value":"03 / 应用级交互","style":{"role":"accent"}},
+      {"id":"app.tabs","type":"tabs","binding":"active_tab","labels":["概览","高级设置"],"style":{"width":"fill"},"children":[
+        {"id":"app.overview","type":"column","children":[
+          {"id":"app.notice","type":"notice","title":"界面已就绪","value":"文件每秒检查一次；修改成功自动刷新，输入不会清空。","style":{"width":"fill","surface":"accent"}},
+          {"id":"app.tooltip","type":"tooltip","tip":"这是原生悬停提示，不会执行任何操作。","children":[
+            {"id":"app.tooltip.button","type":"button","label":"悬停查看提示","action":"learn","style":{"variant":"secondary"}}
+          ]}
+        ]},
+        {"id":"app.advanced","type":"column","children":[
+          {"id":"app.disclosure","type":"disclosure","binding":"details_open","label":"展开附加设置（含必填项）","style":{"width":"fill"},"children":[
+            {"id":"app.details.input","type":"input","binding":"details_name","placeholder":"填写附加说明","required":"展开后请填写附加说明。","style":{"width":"fill"}},
+            {"id":"app.details.error","type":"field_error","binding":"details_name"}
+          ]},
+          {"id":"app.visibility.hint","type":"text","value":"折叠或切回概览后，隐藏字段不参加必填校验，但已填内容会保留。","style":{"role":"caption"}}
+        ]}
+      ]}
+    ]},
+    {"id":"layout","type":"panel","style":{"padding":12,"inset":24,"spacing":16,"width":"fill","surface":"raised"},"children":[
+      {"id":"layout.title","type":"text","value":"布局 / 比例与边界","style":{"role":"accent"}},
+      {"id":"layout.description","type":"text","value":"同一行按 1 : 2 分配剩余宽度；下方内容区单独限制尺寸。缩放窗口观察变化。","style":{"role":"caption"}},
+      {"id":"layout.ratio","type":"row","style":{"width":"fill","spacing":12},"children":[
+        {"id":"layout.ratio.one","type":"panel","style":{"width":{"fill_portion":1},"inset":16,"surface":"flat"},"children":[
+          {"id":"layout.ratio.one.label","type":"text","value":"1 份 / 辅助区"}
+        ]},
+        {"id":"layout.ratio.two","type":"panel","style":{"width":{"fill_portion":2},"inset":16,"surface":"accent"},"children":[
+          {"id":"layout.ratio.two.label","type":"text","value":"2 份 / 主内容区"}
+        ]}
+      ]},
+      {"id":"layout.bounded","type":"panel","style":{"width":"fill","min_width":240,"max_width":560,"min_height":96,"max_height":200,"padding":8,"inset":16,"surface":"flat"},"children":[
+        {"id":"layout.bounded.title","type":"text","value":"有边界的内容区"},
+        {"id":"layout.bounded.body","type":"text","value":"外层宽 240–560，高 96–200 逻辑像素；包含 padding，父布局限制优先。","style":{"role":"caption"}}
+      ]},
+      {"id":"layout.wrap.title","type":"text","value":"换行 / 自然宽度与固定宽度","style":{"role":"accent"}},
+      {"id":"layout.wrap.natural","type":"row","style":{"width":"fill","max_width":420,"spacing":12,"wrap":true},"children":[
+        {"id":"layout.wrap.natural.first","type":"button","label":"自然宽度","action":"details","style":{"variant":"secondary"}},
+        {"id":"layout.wrap.natural.second","type":"button","label":"较长的操作文案","action":"learn","style":{"variant":"ghost"}},
+        {"id":"layout.wrap.natural.third","type":"button","label":"查看下一项","action":"details","style":{"variant":"secondary"}}
+      ]},
+      {"id":"layout.wrap.fixed","type":"row","style":{"width":"fill","max_width":420,"spacing":12,"wrap":true},"children":[
+        {"id":"layout.wrap.fixed.first","type":"panel","style":{"width":{"fixed":180},"inset":16,"surface":"flat"},"children":[
+          {"id":"layout.wrap.fixed.first.label","type":"text","value":"固定 180 像素"}
+        ]},
+        {"id":"layout.wrap.fixed.second","type":"panel","style":{"width":{"fixed":180},"inset":16,"surface":"accent"},"children":[
+          {"id":"layout.wrap.fixed.second.label","type":"text","value":"空间足够时同排"}
+        ]},
+        {"id":"layout.wrap.fixed.third","type":"panel","style":{"width":{"fixed":180},"inset":16,"surface":"flat"},"children":[
+          {"id":"layout.wrap.fixed.third.label","type":"text","value":"不足时移到下一行"}
+        ]}
+      ]},
+      {"id":"layout.hint","type":"text","value":"wrap 显式启用换行，横向和行间距均使用 spacing。按自然或固定尺寸排列，不是 CSS 式比例重分配；父布局限制始终优先。","style":{"role":"caption"}}
+    ]},
+    {"id":"form","type":"panel","style":{"padding":12,"inset":24,"spacing":12,"width":"fill","surface":"raised"},"children":[
+      {"id":"form.title","type":"text","value":"04 / 交互表单","style":{"role":"accent"}},
       {"id":"form.description","type":"text","value":"以下控件使用公共绑定接口。切换主题和重载均保留输入。","style":{"role":"caption"}},
       {"id":"name.row","type":"row","style":{"width":"fill","align":"center"},"children":[
         {"id":"name.label","type":"text","value":"项目名称","style":{"width":{"fixed":160}}},
@@ -56,7 +108,7 @@
       {"id":"name.error","type":"field_error","binding":"name"},
       {"id":"name.preview.label","type":"text","value":"实时文本预览","style":{"role":"caption"}},
       {"id":"name.preview","type":"bound_text","binding":"name","style":{"role":"accent"}},
-      {"id":"region.row","type":"row","style":{"width":"fill","height":{"fixed":64},"align":"center"},"children":[
+      {"id":"region.row","type":"row","style":{"width":"fill","height":{"fixed":52},"align":"center"},"children":[
         {"id":"region.label","type":"text","value":"地区","style":{"width":{"fixed":160}}},
         {"id":"region.select","type":"select","binding":"region","options":["欧洲","亚太","美洲"],"placeholder":"选择地区","style":{"width":{"fixed":280}}}
       ]},

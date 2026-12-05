@@ -264,6 +264,7 @@ fn render_node<'a, Message: Clone + 'a>(
         Width::Shrink => Length::Shrink,
         Width::Fill => Length::Fill,
         Width::Fixed(pixels) => Length::Fixed(f32::from(pixels)),
+        Width::FillPortion(portion) => Length::FillPortion(portion),
     };
     let width = length(node.style.width);
     let height = length(node.style.height);
@@ -273,6 +274,126 @@ fn render_node<'a, Message: Clone + 'a>(
         Align::End => iced::Alignment::End,
     };
     let element: Element<'a, Message> = match &node.kind {
+        Kind::Tabs {
+            binding,
+            labels,
+            children,
+            disabled,
+        } => {
+            if let (Some(Value::Text(selected)), Some(callback)) =
+                (state.and_then(|s| s.get(binding)), on_event)
+            {
+                let headers =
+                    Row::with_children(children.iter().zip(labels).map(|(child, label)| {
+                        let variant = if child.id == *selected {
+                            Variant::Primary
+                        } else {
+                            Variant::Ghost
+                        };
+                        let control = button(text(label).size(f32::from(palette.body_size)))
+                            .padding([10, 16])
+                            .style(move |_, status| button_style(palette, variant, status));
+                        if *disabled {
+                            control.into()
+                        } else {
+                            control
+                                .on_press(callback(UiEvent::Change {
+                                    node_id: node.id.clone(),
+                                    value: Value::Text(child.id.clone()),
+                                }))
+                                .into()
+                        }
+                    }))
+                    .spacing(8);
+                let mut content = Column::new()
+                    .push(headers)
+                    .spacing(f32::from(node.style.spacing));
+                if let Some(child) = children.iter().find(|child| child.id == *selected) {
+                    content = content.push(render_node(
+                        child, palette, state, errors, on_action, on_event,
+                    ));
+                }
+                content.width(width).into()
+            } else {
+                text(format!("{}: tabs requires render_bound", node.id))
+                    .color(palette.danger)
+                    .into()
+            }
+        }
+        Kind::Disclosure {
+            binding,
+            label,
+            children,
+            disabled,
+        } => {
+            if let (Some(Value::Bool(open)), Some(callback)) =
+                (state.and_then(|s| s.get(binding)), on_event)
+            {
+                let header = button(text(format!("{}  {label}", if *open { "−" } else { "+" })))
+                    .padding([10, 16])
+                    .style(move |_, status| button_style(palette, Variant::Secondary, status));
+                let header = if *disabled {
+                    header
+                } else {
+                    header.on_press(callback(UiEvent::Change {
+                        node_id: node.id.clone(),
+                        value: Value::Bool(!open),
+                    }))
+                };
+                let mut content = Column::new()
+                    .push(header)
+                    .spacing(f32::from(node.style.spacing));
+                if *open {
+                    for child in children {
+                        content = content.push(render_node(
+                            child, palette, state, errors, on_action, on_event,
+                        ));
+                    }
+                }
+                content.width(width).into()
+            } else {
+                text(format!("{}: disclosure requires render_bound", node.id))
+                    .color(palette.danger)
+                    .into()
+            }
+        }
+        Kind::Tooltip { tip, children } => {
+            if let Some(child) = children.first() {
+                iced::widget::tooltip(
+                    render_node(child, palette, state, errors, on_action, on_event),
+                    container(
+                        text(tip)
+                            .size(f32::from(palette.caption_size))
+                            .color(palette.body),
+                    )
+                    .padding(10)
+                    .style(move |_| panel_style(palette, &node.style)),
+                    iced::widget::tooltip::Position::Top,
+                )
+                .into()
+            } else {
+                text(format!("{}: tooltip requires one child", node.id))
+                    .color(palette.danger)
+                    .into()
+            }
+        }
+        Kind::Notice { title, value } => {
+            let color = if node.style.variant == Variant::Danger {
+                palette.danger
+            } else {
+                palette.accent
+            };
+            container(
+                Column::new()
+                    .push(text(title).color(color))
+                    .push(text(value).color(palette.body))
+                    .spacing(8),
+            )
+            .padding(node.style.inset)
+            .width(width)
+            .style(move |_| panel_style(palette, &node.style))
+            .into()
+        }
         Kind::Column { children } | Kind::Panel { children } => {
             let column = Column::with_children(
                 children
@@ -293,16 +414,22 @@ fn render_node<'a, Message: Clone + 'a>(
                 column.into()
             }
         }
-        Kind::Row { children } => Row::with_children(
-            children
-                .iter()
-                .map(|child| render_node(child, palette, state, errors, on_action, on_event)),
-        )
-        .spacing(f32::from(node.style.spacing))
-        .align_y(align)
-        .height(height)
-        .width(width)
-        .into(),
+        Kind::Row { children } => {
+            let row = Row::with_children(
+                children
+                    .iter()
+                    .map(|child| render_node(child, palette, state, errors, on_action, on_event)),
+            )
+            .spacing(f32::from(node.style.spacing))
+            .align_y(align)
+            .height(height)
+            .width(width);
+            if node.style.wrap {
+                row.wrap().into()
+            } else {
+                row.into()
+            }
+        }
         Kind::Text { value } => {
             let (size, color) = match node.style.role {
                 Role::Body => (palette.body_size, palette.body),
@@ -587,11 +714,49 @@ fn render_node<'a, Message: Clone + 'a>(
             })
             .into(),
     };
-    container(element)
+    let mut bounded: Element<'a, Message> = container(element)
         .padding(node.style.padding)
         .height(height)
         .width(width)
-        .into()
+        .into();
+    // from_vec preserves zero-thickness spacers; push/with_children discard them
+    // as void. Only nodes requesting a minimum pay for the extra native wrapper.
+    if let Some(min_width) = node.style.min_width {
+        bounded = Column::from_vec(vec![
+            iced::widget::space()
+                .width(f32::from(min_width))
+                .height(0)
+                .into(),
+            bounded,
+        ])
+        .width(width)
+        .height(height)
+        .into();
+    }
+    if let Some(min_height) = node.style.min_height {
+        bounded = Row::from_vec(vec![
+            iced::widget::space()
+                .height(f32::from(min_height))
+                .width(0)
+                .into(),
+            bounded,
+        ])
+        .width(width)
+        .height(height)
+        .into();
+    }
+    if node.style.max_width.is_some() || node.style.max_height.is_some() {
+        let mut outer = container(bounded).width(width).height(height);
+        if let Some(max_width) = node.style.max_width {
+            outer = outer.max_width(f32::from(max_width));
+        }
+        if let Some(max_height) = node.style.max_height {
+            outer = outer.max_height(f32::from(max_height));
+        }
+        outer.into()
+    } else {
+        bounded
+    }
 }
 
 #[cfg(test)]

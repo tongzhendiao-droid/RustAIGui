@@ -7,6 +7,9 @@ fn bindings() -> Bindings {
         ("consent".into(), Value::Bool(false)),
         ("region".into(), Value::Text("欧洲".into())),
         ("sync".into(), Value::Bool(true)),
+        ("active_tab".into(), Value::Text("app.overview".into())),
+        ("details_open".into(), Value::Bool(false)),
+        ("details_name".into(), Value::Text(String::new())),
         ("volume".into(), Value::Number(50)),
         ("locked".into(), Value::Text("只读内容".into())),
         ("result".into(), Value::Text(String::new())),
@@ -18,16 +21,25 @@ fn catalogue_contains_every_public_component_kind() {
     fn visit(node: &Node, kinds: &mut BTreeSet<&'static str>) {
         // Exhaustive matching forces this catalogue contract to be reviewed when Kind grows.
         let name = match &node.kind {
-            Kind::Column { children } | Kind::Row { children } | Kind::Panel { children } => {
+            Kind::Column { children }
+            | Kind::Row { children }
+            | Kind::Panel { children }
+            | Kind::Tabs { children, .. }
+            | Kind::Disclosure { children, .. }
+            | Kind::Tooltip { children, .. } => {
                 for child in children {
                     visit(child, kinds);
                 }
                 match &node.kind {
                     Kind::Column { .. } => "column",
                     Kind::Row { .. } => "row",
+                    Kind::Tabs { .. } => "tabs",
+                    Kind::Disclosure { .. } => "disclosure",
+                    Kind::Tooltip { .. } => "tooltip",
                     _ => "panel",
                 }
             }
+            Kind::Notice { .. } => "notice",
             Kind::Text { .. } => "text",
             Kind::Button { .. } => "button",
             Kind::Badge { .. } => "badge",
@@ -48,6 +60,10 @@ fn catalogue_contains_every_public_component_kind() {
     assert_eq!(
         kinds,
         BTreeSet::from([
+            "tabs",
+            "disclosure",
+            "tooltip",
+            "notice",
             "column",
             "row",
             "panel",
