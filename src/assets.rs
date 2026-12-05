@@ -13,6 +13,50 @@ pub(crate) enum Asset {
     Error(String),
 }
 impl Assets {
+    /// Check all declared resources, including hidden branches, without decoding.
+    /// Returns every missing, failed or mismatched asset with its node ID.
+    pub fn validate(&self, document: &crate::Document) -> Result<(), Vec<String>> {
+        fn visit(assets: &Assets, node: &crate::Node, errors: &mut Vec<String>) {
+            use crate::Kind;
+            let reference = match &node.kind {
+                Kind::Image { asset, .. } => Some((asset, "image")),
+                Kind::Svg { asset, .. } => Some((asset, "svg")),
+                _ => None,
+            };
+            if let Some((key, expected)) = reference {
+                match assets.status(key) {
+                    Ok(actual) if actual == expected => {}
+                    Ok(actual) => errors.push(format!(
+                        "node {:?}: asset {key:?} is {actual}, expected {expected}",
+                        node.id
+                    )),
+                    Err(error) => errors.push(format!("node {:?}: {error}", node.id)),
+                }
+            }
+            match &node.kind {
+                Kind::Column { children }
+                | Kind::Row { children }
+                | Kind::Panel { children }
+                | Kind::Tabs { children, .. }
+                | Kind::Disclosure { children, .. }
+                | Kind::Tooltip { children, .. }
+                | Kind::Modal { children, .. } => {
+                    for child in children {
+                        visit(assets, child, errors);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut errors = Vec::new();
+        visit(self, &document.root, &mut errors);
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+
     /// Decode once before rendering. Re-registering a key explicitly replaces its cache entry.
     pub fn image(&mut self, key: impl Into<String>, bytes: &[u8]) -> Result<(), String> {
         let key = key.into();

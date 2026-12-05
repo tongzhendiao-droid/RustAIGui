@@ -30,6 +30,8 @@ struct Catalogue {
     inspection: Option<String>,
     edit_id: String,
     edit_text: String,
+    data_table: luma_native::DataView,
+    data_list: luma_native::DataView,
 }
 
 #[derive(Debug, Clone)]
@@ -47,6 +49,9 @@ enum Message {
     Experience(ExperienceEvent),
     Escape,
     Tab(bool),
+    Table(luma_native::DataEvent),
+    List(luma_native::DataEvent),
+    ReplaceData,
 }
 
 fn boot() -> Catalogue {
@@ -98,6 +103,40 @@ fn open_catalogue(
     let _ = runtime.assets.image("broken", b"invalid image");
     Ok(Catalogue {
         source,
+        data_table: luma_native::DataView::new(
+            vec![
+                luma_native::DataColumn {
+                    label: "编号".into(),
+                    width: 100,
+                },
+                luma_native::DataColumn {
+                    label: "项目".into(),
+                    width: 220,
+                },
+                luma_native::DataColumn {
+                    label: "状态".into(),
+                    width: 140,
+                },
+            ],
+            table_rows(10_000),
+            36,
+            288,
+            3,
+        )
+        .expect("valid table"),
+        data_list: luma_native::DataView::new(
+            vec![luma_native::DataColumn {
+                label: "虚拟列表 / 一万条记录".into(),
+                width: 380,
+            }],
+            (0..10_000)
+                .map(|index| vec![format!("任务 {:05} · 仅构建可见行", index + 1)])
+                .collect(),
+            36,
+            216,
+            3,
+        )
+        .expect("valid list"),
         runtime,
         inspection: None,
         edit_id: "title".into(),
@@ -145,7 +184,17 @@ fn refresh_inspection(state: &mut Catalogue) {
                 .document()
                 .inspect_nodes(&state.bindings)
                 .and_then(|nodes| {
-                    serde_json::to_string_pretty(&nodes).map_err(|error| error.to_string())
+                    let resource_errors = state
+                        .runtime
+                        .assets
+                        .validate(state.source.document())
+                        .err()
+                        .unwrap_or_default();
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "nodes": nodes,
+                        "resource_errors": resource_errors,
+                    }))
+                    .map_err(|error| error.to_string())
                 }) {
                 Ok(json) => json,
                 Err(error) => format!("检查失败：{error}"),
@@ -154,8 +203,63 @@ fn refresh_inspection(state: &mut Catalogue) {
     }
 }
 
+fn table_rows(count: usize) -> Vec<Vec<String>> {
+    (0..count)
+        .map(|index| {
+            vec![
+                format!("{:05}", index + 1),
+                format!("原生项目 {}", index + 1),
+                if index % 2 == 0 {
+                    "就绪".into()
+                } else {
+                    "处理中".into()
+                },
+            ]
+        })
+        .collect()
+}
+
 fn update(state: &mut Catalogue, message: Message) -> iced::Task<Message> {
     match message {
+        Message::Table(event) | Message::List(event)
+            if state
+                .runtime
+                .active_modal(state.source.document(), &state.bindings)
+                .is_some() =>
+        {
+            let _ = event;
+            return iced::Task::none();
+        }
+        Message::Table(event) => {
+            if let Err(error) = state.data_table.apply(event) {
+                state.status = error;
+            }
+            return iced::Task::none();
+        }
+        Message::List(event) => {
+            if let Err(error) = state.data_list.apply(event) {
+                state.status = error;
+            }
+            return iced::Task::none();
+        }
+        Message::ReplaceData => {
+            if state
+                .runtime
+                .active_modal(state.source.document(), &state.bindings)
+                .is_none()
+            {
+                let count = if state.data_table.len() == 10_000 {
+                    100
+                } else {
+                    10_000
+                };
+                state
+                    .data_table
+                    .replace(table_rows(count))
+                    .expect("valid replacement");
+            }
+            return iced::Task::none();
+        }
         Message::Experience(ExperienceEvent::Ui(UiEvent::Action(action))) => {
             if !state
                 .runtime
@@ -373,7 +477,32 @@ fn view(state: &Catalogue) -> Element<'_, Message> {
     {
         return content;
     }
-    let preview = scrollable(container(content).padding(16))
+    let data_section = column![
+        text("数据视图 / 固定行高虚拟化").size(24),
+        text("宿主持有数据，不写入 JSON；表头固定，滚动仅构建可见行及预取行。").size(14),
+        button("切换表格数据：100 / 10,000 行").on_press(Message::ReplaceData),
+        text(format!(
+            "表格 {} 行 · 当前构建 {} 行 · 选中 {}",
+            state.data_table.len(),
+            state.data_table.visible_range().len(),
+            state
+                .data_table
+                .selected()
+                .map_or("无".into(), |i| (i + 1).to_string())
+        )),
+        state.data_table.view(palette(state), Message::Table),
+        text(format!(
+            "列表 10,000 行 · 当前构建 {} 行 · 选中 {}",
+            state.data_list.visible_range().len(),
+            state
+                .data_list
+                .selected()
+                .map_or("无".into(), |i| (i + 1).to_string())
+        )),
+        state.data_list.view(palette(state), Message::List),
+    ]
+    .spacing(12);
+    let preview = scrollable(container(column![content, data_section].spacing(28)).padding(16))
         .height(Fill)
         .width(Fill);
     let workspace: Element<'_, Message> = if let Some(json) = &state.inspection {
@@ -472,6 +601,41 @@ fn text_editor_targets_only_requested_text_and_rejects_other_kinds() {
         assert_eq!(state.source.document(), &before);
         assert!(state.status.starts_with("预览失败"));
     }
+}
+
+#[test]
+fn data_views_select_replace_and_respect_modal_scope() {
+    use luma_native::DataEvent;
+    let fixture = Fixture::new();
+    let mut state = open_catalogue(&fixture.0).unwrap();
+    let _ = update(
+        &mut state,
+        Message::Table(DataEvent::Select {
+            revision: 0,
+            index: 2,
+        }),
+    );
+    assert_eq!(state.data_table.selected(), Some(2));
+    let _ = update(&mut state, Message::ReplaceData);
+    assert_eq!(state.data_table.len(), 100);
+    assert_eq!(state.data_table.selected(), None);
+    let _ = update(
+        &mut state,
+        Message::Table(DataEvent::Select {
+            revision: 0,
+            index: 2,
+        }),
+    );
+    assert_eq!(state.data_table.selected(), None);
+    state.bindings.set("modal_open", Value::Bool(true)).unwrap();
+    let _ = update(
+        &mut state,
+        Message::List(DataEvent::Select {
+            revision: 0,
+            index: 1,
+        }),
+    );
+    assert_eq!(state.data_list.selected(), None);
 }
 
 #[test]

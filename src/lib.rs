@@ -18,6 +18,7 @@
 
 mod actions;
 mod assets;
+mod data_view;
 mod editing;
 mod inspection;
 mod reload;
@@ -28,6 +29,7 @@ mod state;
 
 pub use actions::Actions;
 pub use assets::Assets;
+pub use data_view::{DataColumn, DataEvent, DataView};
 pub use iced;
 pub use inspection::NodeInfo;
 pub use reload::{ReloadError, ReloadFile, ReloadStatus};
